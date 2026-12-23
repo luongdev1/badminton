@@ -104,29 +104,40 @@ export async function resolveDatabaseAdminIdentity(token: string): Promise<Datab
   if (sessionError) throw new Error(`Could not validate administrator session: ${sessionError.message}`);
   if (!session) return null;
 
-  const { data: user, error: userError } = await supabase
-    .from("app_users")
-    .select("id,username,platform_role,status")
-    .eq("id", session.user_id)
-    .maybeSingle();
+  const [userResult, membershipsResult] = await Promise.all([
+    supabase
+      .from("app_users")
+      .select("id,username,platform_role,status")
+      .eq("id", session.user_id)
+      .maybeSingle(),
+    supabase
+      .from("team_memberships")
+      .select("team_id,role")
+      .eq("user_id", session.user_id)
+      .eq("status", "active"),
+  ]);
 
-  if (userError) throw new Error(`Could not validate administrator account: ${userError.message}`);
+  if (userResult.error) throw new Error(`Could not validate administrator account: ${userResult.error.message}`);
+  if (membershipsResult.error) throw new Error(`Could not validate team membership: ${membershipsResult.error.message}`);
+  const user = userResult.data;
   if (!user || user.status !== "active") return null;
 
-  const { data: memberships, error: membershipsError } = await supabase
-    .from("team_memberships")
-    .select("team_id,role")
-    .eq("user_id", user.id)
-    .eq("status", "active");
-
-  if (membershipsError) throw new Error(`Could not validate team membership: ${membershipsError.message}`);
-  const membershipRows = memberships ?? [];
+  const membershipRows = membershipsResult.data ?? [];
   const teamIds = membershipRows.map((membership) => membership.team_id);
-  const { data: teams, error: teamsError } = teamIds.length
-    ? await supabase.from("teams").select("id,name,status").in("id", teamIds).eq("status", "active")
-    : { data: [], error: null };
-  if (teamsError) throw new Error(`Could not validate team status: ${teamsError.message}`);
-  const activeTeams = new Map((teams ?? []).map((team) => [team.id, team]));
+  const [teamsResult, lastSeenResult] = await Promise.all([
+    teamIds.length
+      ? supabase.from("teams").select("id,name,status").in("id", teamIds).eq("status", "active")
+      : Promise.resolve({ data: [], error: null }),
+    supabase
+      .from("app_auth_sessions")
+      .update({ last_seen_at: new Date().toISOString() })
+      .eq("id", session.id)
+      .is("revoked_at", null),
+  ]);
+
+  if (teamsResult.error) throw new Error(`Could not validate team status: ${teamsResult.error.message}`);
+  if (lastSeenResult.error) throw new Error(`Could not update administrator session activity: ${lastSeenResult.error.message}`);
+  const activeTeams = new Map((teamsResult.data ?? []).map((team) => [team.id, team]));
   const teamMemberships = membershipRows.flatMap((membership) => {
     const team = activeTeams.get(membership.team_id);
     if (!team) return [];
@@ -136,13 +147,6 @@ export async function resolveDatabaseAdminIdentity(token: string): Promise<Datab
       team: { id: team.id, name: team.name, status: team.status },
     }];
   });
-
-  const { error: lastSeenError } = await supabase
-    .from("app_auth_sessions")
-    .update({ last_seen_at: new Date().toISOString() })
-    .eq("id", session.id)
-    .is("revoked_at", null);
-  if (lastSeenError) throw new Error(`Could not update administrator session activity: ${lastSeenError.message}`);
 
   return {
     supabase,

@@ -2,7 +2,7 @@ import "server-only";
 
 import { z } from "zod";
 import type { PostgrestError } from "@supabase/supabase-js";
-import { requireAdminContext } from "@/lib/supabase/admin-context";
+import { requireAdminContext, type AdminContext } from "@/lib/supabase/admin-context";
 import type { Database } from "@/lib/supabase/database.types";
 import { confirmedPaymentAmount, remainingPaymentDue } from "@/lib/reports";
 
@@ -17,7 +17,22 @@ export type ExpenseAllocation = {
 };
 export type SessionExpenseDetail = ExpenseRow & { allocations: ExpenseAllocation[] };
 
-export type SessionSummary = SessionRow & {
+export type SessionSummary = Pick<SessionRow,
+  | "id"
+  | "team_id"
+  | "venue_id"
+  | "title"
+  | "session_date"
+  | "starts_at"
+  | "ends_at"
+  | "venue"
+  | "court_details"
+  | "status"
+  | "fee_per_member_vnd"
+  | "notes"
+  | "created_at"
+  | "updated_at"
+> & {
   attendee_count: number;
   expected_vnd: number;
   collected_vnd: number;
@@ -61,12 +76,37 @@ export async function getMembers(includeInactive = true) {
 }
 
 export async function getSessions(includeReportDetails = false) {
-  const { supabase, team } = await requireAdminContext();
+  return loadSessions(await requireAdminContext(), includeReportDetails);
+}
+
+async function loadSessions(context: AdminContext, includeReportDetails = false) {
+  const { supabase, team } = context;
+  const expenseDetailsQuery = supabase
+    .from("session_expenses")
+    .select("id,session_id,description,category,amount_vnd,incurred_at")
+    .eq("team_id", team.id);
+  const expenseTotalsQuery = supabase
+    .from("session_expenses")
+    .select("session_id,amount_vnd")
+    .eq("team_id", team.id);
+  const expensesPromise = includeReportDetails
+    ? expenseDetailsQuery.then(({ data, error }) => ({
+      data: data?.map(({ id, session_id, description, category, amount_vnd, incurred_at }) => ({
+        session_id,
+        amount_vnd,
+        details: { id, description, category, incurred_at },
+      })) ?? null,
+      error,
+    }))
+    : expenseTotalsQuery.then(({ data, error }) => ({
+      data: data?.map(({ session_id, amount_vnd }) => ({ session_id, amount_vnd, details: null })) ?? null,
+      error,
+    }));
   const [sessionsResult, participantsResult, paymentsResult, expensesResult, paymentAuditResult] = await Promise.all([
-    supabase.from("sessions").select("*").eq("team_id", team.id).order("session_date", { ascending: false }).order("starts_at", { ascending: false }),
-    supabase.from("session_participants").select("id,session_id,member_id,member_name_snapshot,status,fee_snapshot_vnd").eq("team_id", team.id),
+    supabase.from("sessions").select("id,team_id,venue_id,title,session_date,starts_at,ends_at,venue,court_details,status,fee_per_member_vnd,notes,created_at,updated_at").eq("team_id", team.id).order("session_date", { ascending: false }).order("starts_at", { ascending: false }),
+    supabase.from("session_participants").select("session_id,member_id,member_name_snapshot,status").eq("team_id", team.id),
     supabase.from("payments").select("id,session_id,member_id,amount_vnd,amount_due_vnd,status,paid_at").eq("team_id", team.id),
-    supabase.from("session_expenses").select("id,session_id,description,category,amount_vnd,incurred_at").eq("team_id", team.id),
+    expensesPromise,
     includeReportDetails
       ? supabase.from("payment_audit_logs").select("id,payment_id,old_status,new_status,old_amount_vnd,new_amount_vnd,actor_source,created_at").eq("team_id", team.id).order("created_at", { ascending: false })
       : Promise.resolve({ data: [], error: null }),
@@ -108,6 +148,7 @@ export async function getSessions(includeReportDetails = false) {
     }
   }
   const participantNameByPayment = new Map<string, string>();
+  const summaryByPaymentId = new Map<string, SessionSummary>();
   const participantBySessionMember = new Map(
     (participantsResult.data ?? []).map((participant) => [`${participant.session_id}:${participant.member_id}`, participant]),
   );
@@ -117,6 +158,7 @@ export async function getSessions(includeReportDetails = false) {
     const participant = participantBySessionMember.get(`${payment.session_id}:${payment.member_id}`);
     const memberName = participant?.member_name_snapshot ?? "Thành viên đã ẩn";
     participantNameByPayment.set(payment.id, memberName);
+    summaryByPaymentId.set(payment.id, summary);
     summary.payment_details.push({
       payment_id: payment.id,
       member_name: memberName,
@@ -133,28 +175,21 @@ export async function getSessions(includeReportDetails = false) {
     const summary = summaries.get(expense.session_id);
     if (summary) {
       summary.expenses_vnd += expense.amount_vnd;
-      if (includeReportDetails) {
+      if (expense.details) {
         summary.expenses.push({
-          id: expense.id,
-          description: expense.description,
-          category: expense.category,
+          ...expense.details,
           amount_vnd: expense.amount_vnd,
-          incurred_at: expense.incurred_at,
         });
       }
     }
   }
   if (includeReportDetails) {
     for (const audit of paymentAuditResult.data ?? []) {
-      for (const summary of summaries.values()) {
-        if (summary.payment_details.some((payment) => payment.payment_id === audit.payment_id)) {
-          summary.payment_history.push({
-            ...audit,
-            member_name: participantNameByPayment.get(audit.payment_id) ?? "Thành viên đã ẩn",
-          });
-          break;
-        }
-      }
+      const summary = summaryByPaymentId.get(audit.payment_id);
+      if (summary) summary.payment_history.push({
+        ...audit,
+        member_name: participantNameByPayment.get(audit.payment_id) ?? "Thành viên đã ẩn",
+      });
     }
   }
 
@@ -177,7 +212,7 @@ export async function getSessionDetail(sessionId: string) {
   const [participantsResult, expensesResult, paymentsResult, venueResult, allocationsResult, allocationAuditResult] = await Promise.all([
     supabase.from("session_participants").select("*").eq("team_id", team.id).eq("session_id", sessionId).order("created_at"),
     supabase.from("session_expenses").select("*").eq("team_id", team.id).eq("session_id", sessionId).order("incurred_at", { ascending: false }),
-    supabase.from("payments").select("member_id,amount_vnd,amount_due_vnd,status").eq("team_id", team.id).eq("session_id", sessionId),
+    supabase.from("payments").select("id,member_id,amount_vnd,amount_due_vnd,status").eq("team_id", team.id).eq("session_id", sessionId),
     supabase.from("team_venues").select("qr_storage_path").eq("team_id", team.id).eq("id", session.venue_id).maybeSingle(),
     supabase.from("session_expense_allocations").select("expense_id,member_id,amount_vnd").eq("team_id", team.id).eq("session_id", sessionId),
     supabase.from("session_expense_allocation_audit_logs").select("id,expense_id,event_type,description,amount_vnd,allocation_mode,allocations,created_at").eq("team_id", team.id).eq("session_id", sessionId).order("created_at", { ascending: false }).limit(50),
@@ -203,6 +238,7 @@ export async function getSessionDetail(sessionId: string) {
     const payment = payments.get(participant.member_id);
     return {
       ...participant,
+      payment_id: payment?.id ?? null,
       payment_amount_vnd: payment?.amount_vnd ?? null,
       payment_due_vnd: payment?.amount_due_vnd ?? 0,
       payment_status: payment?.status ?? null,
@@ -211,6 +247,7 @@ export async function getSessionDetail(sessionId: string) {
 
   return {
     session,
+    teamSettings: team,
     venueQrStoragePath: venueResult.data?.qr_storage_path ?? null,
     participants,
     expenses: (expensesResult.data ?? []).map((expense) => ({
@@ -233,33 +270,22 @@ export async function getSessionDetail(sessionId: string) {
 }
 
 export async function getDashboardData() {
-  const { supabase, team } = await requireAdminContext();
-  const sessionsPromise = getSessions();
-  const [sessions, members, paymentsResult, expensesResult] = await Promise.all([
-    sessionsPromise,
+  const context = await requireAdminContext();
+  const { supabase, team } = context;
+  const [sessions, members] = await Promise.all([
+    loadSessions(context),
     supabase.from("members").select("id").eq("team_id", team.id).eq("is_active", true),
-    supabase.from("payments").select("session_id,amount_vnd,amount_due_vnd,status").eq("team_id", team.id),
-    supabase.from("session_expenses").select("session_id,amount_vnd").eq("team_id", team.id),
   ]);
 
   if (members.error) throw new Error(`Could not load dashboard members: ${members.error.message}`);
-  if (paymentsResult.error) throw new Error(`Could not load dashboard payments: ${paymentsResult.error.message}`);
-  if (expensesResult.error) throw new Error(`Could not load dashboard expenses: ${expensesResult.error.message}`);
 
   const today = new Date().toISOString().slice(0, 10);
   const currentMonth = today.slice(0, 7);
   const monthlySessions = sessions.filter((session) => session.session_date.startsWith(currentMonth));
-  const monthlyIds = new Set(monthlySessions.map((session) => session.id));
-  const expensesVnd = (expensesResult.data ?? [])
-    .filter((expense) => monthlyIds.has(expense.session_id))
-    .reduce((sum, expense) => sum + expense.amount_vnd, 0);
+  const expensesVnd = monthlySessions.reduce((sum, session) => sum + session.expenses_vnd, 0);
   const expectedVnd = monthlySessions.reduce((sum, session) => sum + session.expected_vnd, 0);
-  const collectedVnd = (paymentsResult.data ?? [])
-    .filter((payment) => monthlyIds.has(payment.session_id) && payment.status === "paid")
-    .reduce((sum, payment) => sum + confirmedPaymentAmount(payment), 0);
-  const outstandingVnd = (paymentsResult.data ?? [])
-    .filter((payment) => monthlyIds.has(payment.session_id))
-    .reduce((sum, payment) => sum + remainingPaymentDue(payment), 0);
+  const collectedVnd = monthlySessions.reduce((sum, session) => sum + session.collected_vnd, 0);
+  const outstandingVnd = monthlySessions.reduce((sum, session) => sum + session.outstanding_vnd, 0);
 
   return {
     team,

@@ -237,6 +237,55 @@ export async function closeSession(input: unknown): Promise<ActionResult> {
   return { ok: false, message: "Buổi đã bị hủy nên không thể đóng." };
 }
 
+export async function confirmSessionPayment(input: unknown): Promise<ActionResult> {
+  const parsed = z.object({
+    payment_id: z.string().uuid("Khoản thanh toán không hợp lệ."),
+  }).safeParse(input);
+  if (!parsed.success) return { ok: false, message: parsed.error.issues[0]?.message ?? "Khoản thanh toán không hợp lệ." };
+
+  const { supabase, team } = await requireAdminContext();
+  const { data: payment, error: paymentReadError } = await supabase
+    .from("payments")
+    .select("id,status,amount_due_vnd")
+    .eq("team_id", team.id)
+    .eq("id", parsed.data.payment_id)
+    .maybeSingle();
+
+  if (paymentReadError) return { ok: false, message: `Không thể kiểm tra khoản thanh toán: ${paymentReadError.message}` };
+  if (!payment) return { ok: false, message: "Không tìm thấy khoản thanh toán trong đội." };
+  if (payment.status === "paid") return { ok: true, data: undefined };
+  if (payment.status !== "pending" || payment.amount_due_vnd <= 0) {
+    return { ok: false, message: "Khoản thanh toán này không còn cần thu." };
+  }
+
+  const { data, error } = await supabase
+    .from("payments")
+    .update({
+      status: "paid",
+      amount_vnd: payment.amount_due_vnd,
+      paid_at: new Date().toISOString(),
+    })
+    .eq("team_id", team.id)
+    .eq("id", payment.id)
+    .eq("status", "pending")
+    .eq("amount_due_vnd", payment.amount_due_vnd)
+    .select("id")
+    .maybeSingle();
+
+  if (error) return { ok: false, message: `Không thể xác nhận đã thu: ${error.message}` };
+  if (data) return { ok: true, data: undefined };
+
+  const { data: latestPayment, error: latestPaymentError } = await supabase
+    .from("payments")
+    .select("status")
+    .eq("team_id", team.id)
+    .eq("id", payment.id)
+    .maybeSingle();
+  if (latestPaymentError) return { ok: false, message: `Không thể kiểm tra trạng thái thanh toán: ${latestPaymentError.message}` };
+  if (latestPayment?.status === "paid") return { ok: true, data: undefined };
+  return { ok: false, message: "Khoản thanh toán đã thay đổi. Vui lòng tải lại trang." };
+}
+
 export type ExpenseSaveResult =
   | ActionResult<{ id: string }>
   | { ok: false; requiresConfirmation: true; message: string };
