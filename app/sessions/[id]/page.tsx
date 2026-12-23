@@ -18,11 +18,10 @@ export default async function SessionDetailPage({ params }: { params: { id: stri
   const { session, participants, expenses, expectedVnd, collectedVnd, outstandingVnd, expensesVnd, unallocatedVnd } = detail;
   const activeParticipants = participants.filter((participant) => participant.status !== "declined");
   const supabase = createSupabasePublicServerClient();
-  const qrStoragePath = detail.venueQrStoragePath ?? settings.qr_storage_path;
-  const qrImageUrl = qrStoragePath
-    ? qrStoragePath.startsWith("https://")
-      ? qrStoragePath
-      : supabase.storage.from("team-bank-qr").getPublicUrl(qrStoragePath).data.publicUrl
+  const qrImageUrl = settings.qr_storage_path
+    ? settings.qr_storage_path.startsWith("https://")
+      ? settings.qr_storage_path
+      : supabase.storage.from("team-bank-qr").getPublicUrl(settings.qr_storage_path).data.publicUrl
     : null;
 
   return (
@@ -57,7 +56,7 @@ export default async function SessionDetailPage({ params }: { params: { id: stri
 
       <Card className="mt-5 overflow-hidden">
         <div className="flex items-center justify-between border-b border-line px-5 py-5"><div><h2 className="font-bold text-ink">Danh sách tham gia</h2><p className="mt-1 text-xs text-muted">{activeParticipants.length} người đang được tính vào buổi đánh</p></div><Badge tone="blue">{activeParticipants.length} người</Badge></div>
-        {participants.length === 0 ? <p className="p-8 text-center text-sm text-muted">Chưa chọn thành viên tham gia.</p> : <div className="grid gap-3 p-4 sm:grid-cols-2 lg:grid-cols-3">{participants.map((participant) => <div key={participant.id} className={`flex items-center gap-3 rounded-xl border border-line p-3 ${participant.status === "declined" ? "opacity-60" : ""}`}><span className="flex h-10 w-10 items-center justify-center rounded-full bg-emerald-100 text-xs font-bold text-emerald-700">{participant.member_name_snapshot.split(/\s+/).map((part) => part[0]).join("").slice(-2).toUpperCase()}</span><span className="min-w-0 flex-1"><strong className="block truncate text-sm text-ink">{participant.member_name_snapshot}</strong><small className="block text-xs text-muted">{participant.status === "declined" ? "Đã rút khỏi buổi" : participant.status === "attended" ? "Đã tham gia" : participant.status === "absent" ? "Vắng mặt" : "Đã xác nhận"}</small>{participant.status !== "declined" && <small className="mt-1 block text-xs font-semibold text-ink">Phải trả: {money(participant.payment_due_vnd)}{participant.payment_status === "paid" ? ` · Đã thu: ${money(participant.payment_amount_vnd ?? 0)}` : participant.payment_status === "waived" ? " · Đã miễn" : participant.payment_status === "refunded" ? " · Đã hoàn" : ""}</small>}</span>{participant.payment_status === "pending" && participant.payment_id && participant.payment_due_vnd > 0 && <PaymentConfirmationButton paymentId={participant.payment_id} />}</div>)}</div>}
+        {participants.length === 0 ? <p className="p-8 text-center text-sm text-muted">Chưa chọn thành viên tham gia.</p> : <div className="grid gap-3 p-4 sm:grid-cols-2 lg:grid-cols-3">{participants.map((participant) => <div key={participant.id} className={`flex items-center gap-3 rounded-xl border border-line p-3 ${participant.status === "declined" ? "opacity-60" : ""}`}><span className="flex h-10 w-10 items-center justify-center rounded-full bg-emerald-100 text-xs font-bold text-emerald-700">{participant.member_name_snapshot.split(/\s+/).map((part) => part[0]).join("").slice(-2).toUpperCase()}</span><span className="min-w-0 flex-1"><strong className="block truncate text-sm text-ink">{participant.member_name_snapshot}</strong><small className="block text-xs text-muted">{participant.status === "declined" ? "Đã rút khỏi buổi" : participant.status === "attended" ? "Đã tham gia" : participant.status === "absent" ? "Vắng mặt" : "Đã xác nhận"}</small>{participant.status !== "declined" && <small className="mt-1 block text-xs font-semibold text-ink">Phải trả: {money(participant.payment_due_vnd)}{participant.payment_status === "paid" ? ` · Đã thu: ${money(participant.payment_amount_vnd ?? 0)}` : participant.payment_status === "waived" ? " · Đã miễn" : participant.payment_status === "refunded" ? " · Đã hoàn" : ""}</small>}{participant.payment_status === "pending" && participant.reported_paid_at && <small className="mt-1 block text-xs font-semibold text-amber-700">Thành viên báo đã thanh toán · cần xác nhận</small>}</span>{participant.payment_status === "pending" && participant.payment_id && participant.payment_due_vnd > 0 && <PaymentConfirmationButton paymentId={participant.payment_id} />}</div>)}</div>}
       </Card>
 
       <section className="mt-5 grid gap-5 xl:grid-cols-[1.2fr_0.8fr]">

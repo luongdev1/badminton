@@ -12,8 +12,14 @@ export const dynamic = "force-dynamic";
 
 const RPCErrorSchema = z.object({
   ok: z.literal(false),
-  code: z.enum(["invalid_link", "rate_limited", "invalid_request"]),
+  code: z.enum(["invalid_link", "rate_limited", "invalid_request", "payment_not_found", "payment_not_reportable"]),
   retry_after_seconds: z.number().int().positive().optional(),
+}).strict();
+const PaymentReportSchema = z.object({
+  ok: z.literal(true),
+  payment_id: z.string().uuid(),
+  reported_paid_at: z.string().nullable(),
+  changed: z.boolean(),
 }).strict();
 
 export async function POST(request: NextRequest) {
@@ -41,6 +47,20 @@ export async function POST(request: NextRequest) {
   const supabase = createSupabasePublicServerClient();
   const tokenHash = hashPublicShareToken(parsed.data.token);
 
+  if (parsed.data.action === "report_payment") {
+    const { data, error } = await supabase.rpc("report_public_payment", {
+      p_token_hash: tokenHash,
+      p_payment_id: parsed.data.payment_id,
+      p_reported_paid: parsed.data.reported_paid,
+    });
+    if (error) return json({ error: "Không thể cập nhật trạng thái thanh toán. Vui lòng thử lại." }, 503);
+    const failure = parseRpcFailure(data);
+    if (failure) return rpcErrorResponse(failure);
+    const report = PaymentReportSchema.safeParse(data);
+    if (!report.success) return json({ error: "Phản hồi cập nhật thanh toán không hợp lệ." }, 503);
+    return json({ ok: true }, 200);
+  }
+
   const { data, error } = await supabase.rpc("get_public_session_share", { p_token_hash: tokenHash });
   if (error) return json({ error: "Không thể tải dữ liệu buổi đánh. Vui lòng thử lại." }, 503);
   const failure = parseRpcFailure(data);
@@ -60,6 +80,12 @@ function rpcErrorResponse(error: { code: string; retry_after_seconds?: number })
     return json({ error: "Đã đạt giới hạn thao tác. Vui lòng thử lại sau.", code: error.code }, 429, {
       "Retry-After": String(error.retry_after_seconds ?? 60),
     });
+  }
+  if (error.code === "payment_not_found") {
+    return json({ error: "Không tìm thấy khoản thanh toán trong buổi này.", code: error.code }, 404);
+  }
+  if (error.code === "payment_not_reportable") {
+    return json({ error: "Khoản thanh toán này không thể cập nhật.", code: error.code }, 409);
   }
   const status = error.code === "invalid_link" ? 404 : 400;
   return json({ error: error.code === "invalid_link" ? "Liên kết không hợp lệ hoặc đã bị thu hồi." : "Không thể tải thông tin chia sẻ.", code: error.code }, status);

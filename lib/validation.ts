@@ -115,6 +115,7 @@ export const publicSessionShareSchema = z.object({
     amount_due_vnd: z.number().int().nonnegative(),
     amount_to_pay_vnd: z.number().int().nonnegative(),
     paid_at: z.string().nullable(),
+    reported_paid_at: z.string().nullable(),
   })),
   totals: z.object({
     expenses_vnd: z.number().int().nonnegative(),
@@ -125,10 +126,18 @@ export const publicSessionShareSchema = z.object({
 
 const shareTokenSchema = z.string().regex(/^[A-Za-z0-9_-]{43}$/, "Liên kết chia sẻ không hợp lệ.");
 
-export const publicShareRequestSchema = z.object({
-  action: z.literal("read"),
-  token: shareTokenSchema,
-}).strict();
+export const publicShareRequestSchema = z.discriminatedUnion("action", [
+  z.object({
+    action: z.literal("read"),
+    token: shareTokenSchema,
+  }).strict(),
+  z.object({
+    action: z.literal("report_payment"),
+    token: shareTokenSchema,
+    payment_id: z.string().uuid(),
+    reported_paid: z.boolean(),
+  }).strict(),
+]);
 
 export type MemberInput = z.infer<typeof memberInputSchema>;
 export type SessionInput = z.infer<typeof sessionInputSchema>;

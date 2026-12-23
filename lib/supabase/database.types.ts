@@ -308,6 +308,7 @@ export type Database = {
           amount_due_vnd: number;
           status: "pending" | "paid" | "waived" | "refunded";
           paid_at: string | null;
+          reported_paid_at: string | null;
           reference: string | null;
         },
         Partial<TimestampFields> & {
@@ -320,6 +321,7 @@ export type Database = {
           amount_due_vnd?: number;
           status?: "pending" | "paid" | "waived" | "refunded";
           paid_at?: string | null;
+          reported_paid_at?: string | null;
           reference?: string | null;
         }
       >;
@@ -446,8 +448,8 @@ export type Database = {
         Args: { p_token_hash: string };
         Returns: Json;
       };
-      confirm_public_payment: {
-        Args: { p_token_hash: string; p_payment_id: string; p_paid: boolean };
+      report_public_payment: {
+        Args: { p_token_hash: string; p_payment_id: string; p_reported_paid: boolean };
         Returns: Json;
       };
     };

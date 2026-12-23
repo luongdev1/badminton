@@ -209,16 +209,15 @@ export async function getSessionDetail(sessionId: string) {
   if (sessionError) throw new Error(`Could not load session: ${sessionError.message}`);
   if (!session) return null;
 
-  const [participantsResult, expensesResult, paymentsResult, venueResult, allocationsResult, allocationAuditResult] = await Promise.all([
+  const [participantsResult, expensesResult, paymentsResult, allocationsResult, allocationAuditResult] = await Promise.all([
     supabase.from("session_participants").select("*").eq("team_id", team.id).eq("session_id", sessionId).order("created_at"),
     supabase.from("session_expenses").select("*").eq("team_id", team.id).eq("session_id", sessionId).order("incurred_at", { ascending: false }),
-    supabase.from("payments").select("id,member_id,amount_vnd,amount_due_vnd,status").eq("team_id", team.id).eq("session_id", sessionId),
-    supabase.from("team_venues").select("qr_storage_path").eq("team_id", team.id).eq("id", session.venue_id).maybeSingle(),
+    supabase.from("payments").select("id,member_id,amount_vnd,amount_due_vnd,status,reported_paid_at").eq("team_id", team.id).eq("session_id", sessionId),
     supabase.from("session_expense_allocations").select("expense_id,member_id,amount_vnd").eq("team_id", team.id).eq("session_id", sessionId),
     supabase.from("session_expense_allocation_audit_logs").select("id,expense_id,event_type,description,amount_vnd,allocation_mode,allocations,created_at").eq("team_id", team.id).eq("session_id", sessionId).order("created_at", { ascending: false }).limit(50),
   ]);
 
-  const error = participantsResult.error ?? expensesResult.error ?? paymentsResult.error ?? venueResult.error ?? allocationsResult.error ?? allocationAuditResult.error;
+  const error = participantsResult.error ?? expensesResult.error ?? paymentsResult.error ?? allocationsResult.error ?? allocationAuditResult.error;
   if (error) throw new Error(`Could not load session details: ${error.message}`);
 
   const payments = new Map((paymentsResult.data ?? []).map((payment) => [payment.member_id, payment]));
@@ -242,13 +241,13 @@ export async function getSessionDetail(sessionId: string) {
       payment_amount_vnd: payment?.amount_vnd ?? null,
       payment_due_vnd: payment?.amount_due_vnd ?? 0,
       payment_status: payment?.status ?? null,
+      reported_paid_at: payment?.reported_paid_at ?? null,
     };
   });
 
   return {
     session,
     teamSettings: team,
-    venueQrStoragePath: venueResult.data?.qr_storage_path ?? null,
     participants,
     expenses: (expensesResult.data ?? []).map((expense) => ({
       ...expense,
