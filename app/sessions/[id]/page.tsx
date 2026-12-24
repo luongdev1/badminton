@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft, CalendarDays, Clock3, MapPin, Pencil, UsersRound, Wallet } from "lucide-react";
+import { ArrowLeft, CalendarDays, Clock3, MapPin, Pencil, UserRound, UsersRound, Wallet } from "lucide-react";
 import { ExpenseManager } from "@/components/expense-manager";
 import { BankPaymentCard } from "@/components/bank-payment-card";
 import { SessionShareControl } from "@/components/session-share-control";
@@ -61,23 +61,62 @@ export default async function SessionDetailPage({ params }: { params: { id: stri
         ? <div className="mt-5 rounded-xl border border-sky-200 bg-sky-50 p-4 text-sm leading-6 text-sky-900">Danh sách đang mở. Khoản phải trả sẽ được tính khi bạn chốt danh sách.</div>
         : unallocatedVnd > 0 && <div className="mt-5 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm leading-6 text-amber-900">Chưa có người tham gia để chia {money(unallocatedVnd)} chi phí. Thêm người tham gia để hệ thống phân bổ khoản phải trả.</div>}
 
-      <Card className="mt-5 overflow-hidden">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-5 py-5"><div><h2 className="font-bold text-ink">Danh sách tham gia</h2><p className="mt-1 text-xs text-muted">{activeParticipants.length} người · Nam {maleCount} · Nữ {femaleCount}{unknownGenderCount ? ` · Chưa rõ ${unknownGenderCount}` : ""}</p></div><Badge tone={session.roster_locked_at ? "blue" : "green"}>{session.roster_locked_at ? "Đã chốt" : "Đang nhận đăng ký"}</Badge></div>
-        {participants.length === 0 ? <p className="p-8 text-center text-sm text-muted">Chưa có người tham gia.</p> : <div className="grid gap-3 p-4 sm:grid-cols-2 lg:grid-cols-3">{participants.map((participant) => <div key={participant.id} className={`flex items-center gap-3 rounded-xl border border-line p-3 ${participant.status === "declined" ? "opacity-60" : ""}`}><span className="flex h-10 w-10 items-center justify-center rounded-full bg-emerald-100 text-xs font-bold text-emerald-700">{participant.member_name_snapshot.split(/\s+/).map((part) => part[0]).join("").slice(-2).toUpperCase()}</span><span className="min-w-0 flex-1"><strong className="block truncate text-sm text-ink">{participant.member_name_snapshot}</strong><small className="block text-xs text-muted">{participant.status === "declined" ? "Đã rút khỏi buổi" : participant.is_session_guest ? "Vãng lai" : participant.status === "attended" ? "Đã tham gia" : participant.status === "absent" ? "Vắng mặt" : "Đã xác nhận"}{participant.gender ? ` · ${participant.gender === "male" ? "Nam" : "Nữ"}` : ""}</small>{session.roster_locked_at && participant.status !== "declined" && <small className="mt-1 block text-xs font-semibold text-ink">Phải trả: {money(participant.payment_due_vnd)}{participant.payment_status === "paid" ? ` · Đã thu: ${money(participant.payment_amount_vnd ?? 0)}` : participant.payment_status === "waived" ? " · Đã miễn" : participant.payment_status === "refunded" ? " · Đã hoàn" : ""}</small>}{session.roster_locked_at && participant.payment_status === "pending" && participant.reported_paid_at && <small className="mt-1 block text-xs font-semibold text-amber-700">Thành viên báo đã thanh toán · cần xác nhận</small>}</span>{session.roster_locked_at && participant.payment_status === "pending" && participant.payment_id && participant.payment_due_vnd > 0 && <PaymentConfirmationButton paymentId={participant.payment_id} />}</div>)}</div>}
-      </Card>
-
-      <section className="mt-5 grid gap-5 xl:grid-cols-[1.2fr_0.8fr]">
+      <div className="mt-5">
         <BankPaymentCard settings={settings} qrImageUrl={qrImageUrl} />
-        <Card className="p-5 sm:p-7">
-          <h2 className="font-bold text-ink">Khoản phải trả từng người</h2>
-          <p className="mt-1 text-sm text-muted">{session.roster_locked_at ? "Số tiền được phân bổ bởi database." : "Chốt danh sách để tính khoản phải trả."}</p>
-          <div className="mt-4 space-y-3">
-            {!session.roster_locked_at
-              ? <p className="rounded-xl bg-slate-50 p-4 text-sm text-muted">Danh sách đang mở, chưa tính tiền.</p>
-              : activeParticipants.length ? activeParticipants.map((participant) => <div key={participant.id} className="flex items-center justify-between gap-3 rounded-xl bg-slate-50 px-3 py-3"><span className="min-w-0 truncate text-sm font-medium text-ink">{participant.member_name_snapshot}</span><strong className="shrink-0 text-sm text-brand">{money(participant.payment_due_vnd)}</strong></div>) : <p className="rounded-xl bg-slate-50 p-4 text-sm text-muted">Chưa có thành viên được tính phí.</p>}
+      </div>
+
+      <Card className="mt-5 overflow-hidden">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-5 py-5">
+          <div>
+            <h2 className="font-bold text-ink">Danh sách tham gia</h2>
+            <p className="mt-1 text-xs text-muted">{activeParticipants.length} người · Nam {maleCount} · Nữ {femaleCount}{unknownGenderCount ? ` · Chưa rõ ${unknownGenderCount}` : ""}</p>
           </div>
-        </Card>
-      </section>
+          <Badge tone={session.roster_locked_at ? "blue" : "green"}>{session.roster_locked_at ? "Đã chốt" : "Đang nhận đăng ký"}</Badge>
+        </div>
+        {participants.length === 0
+          ? <p className="p-8 text-center text-sm text-muted">Chưa có người tham gia.</p>
+          : <div
+            role="region"
+            aria-label="Danh sách tham gia"
+            tabIndex={participants.length >= 10 ? 0 : undefined}
+            className={`divide-y divide-line px-4 sm:px-5 ${participants.length >= 10 ? "max-h-[32rem] overflow-y-auto overscroll-contain" : ""}`}
+          >
+            {participants.map((participant) => {
+              const isDeclined = participant.status === "declined";
+              const participantStatus = isDeclined
+                ? "Đã rút khỏi buổi"
+                : participant.status === "attended"
+                  ? "Đã tham gia"
+                  : participant.status === "absent"
+                    ? "Vắng mặt"
+                    : "Đã xác nhận";
+              return <div key={participant.id} className={`flex flex-wrap items-center gap-x-3 gap-y-2 py-3 ${isDeclined ? "opacity-60" : ""}`}>
+                <div className="flex min-w-0 flex-[1_1_14rem] items-center gap-2">
+                  <strong className="min-w-0 truncate text-sm text-ink">{participant.member_name_snapshot}</strong>
+                  {participant.gender === "male"
+                    ? <span role="img" aria-label="Nam" className="shrink-0 text-lg font-bold leading-none text-sky-600">♂</span>
+                    : participant.gender === "female"
+                      ? <span role="img" aria-label="Nữ" className="shrink-0 text-lg font-bold leading-none text-pink-600">♀</span>
+                      : <span className="inline-flex shrink-0 items-center gap-1 text-xs text-muted"><UserRound size={14} aria-hidden="true" />Chưa rõ</span>}
+                  {participant.is_session_guest && <span className="shrink-0 text-xs text-muted">Vãng lai</span>}
+                  <span className="shrink-0 text-xs text-muted">{participantStatus}</span>
+                </div>
+                {session.roster_locked_at && !isDeclined && <span className="shrink-0 text-xs text-muted">
+                  Phải trả: <strong className="font-semibold text-ink">{money(participant.payment_due_vnd)}</strong>
+                  {participant.payment_status === "paid"
+                    ? ` · Đã thu: ${money(participant.payment_amount_vnd ?? 0)}`
+                    : participant.payment_status === "waived"
+                      ? " · Đã miễn"
+                      : participant.payment_status === "refunded"
+                        ? " · Đã hoàn"
+                        : ""}
+                </span>}
+                {session.roster_locked_at && !isDeclined && participant.payment_status === "pending" && participant.reported_paid_at && <span className="shrink-0 rounded-full bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-800">Đã báo thanh toán</span>}
+                {session.roster_locked_at && !isDeclined && participant.payment_status === "pending" && participant.payment_id && participant.payment_due_vnd > 0 && <PaymentConfirmationButton paymentId={participant.payment_id} />}
+              </div>;
+            })}
+          </div>}
+      </Card>
 
       <ExpenseManager
         sessionId={session.id}
