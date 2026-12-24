@@ -12,8 +12,12 @@ export const dynamic = "force-dynamic";
 
 const RPCErrorSchema = z.object({
   ok: z.literal(false),
-  code: z.enum(["invalid_link", "rate_limited", "invalid_request", "payment_not_found", "payment_not_reportable"]),
+  code: z.enum(["invalid_link", "rate_limited", "invalid_request", "payment_not_found", "payment_not_reportable", "roster_closed"]),
   retry_after_seconds: z.number().int().positive().optional(),
+}).strict();
+const AddParticipantSchema = z.object({
+  ok: z.literal(true),
+  added: z.boolean(),
 }).strict();
 const PaymentReportSchema = z.object({
   ok: z.literal(true),
@@ -46,6 +50,20 @@ export async function POST(request: NextRequest) {
 
   const supabase = createSupabasePublicServerClient();
   const tokenHash = hashPublicShareToken(parsed.data.token);
+
+  if (parsed.data.action === "add_participant") {
+    const { data, error } = await supabase.rpc("add_public_session_participant", {
+      p_token_hash: tokenHash,
+      p_name: parsed.data.name,
+      p_gender: parsed.data.gender,
+    });
+    if (error) return json({ error: "Không thể thêm người tham gia. Vui lòng thử lại." }, 503);
+    const failure = parseRpcFailure(data);
+    if (failure) return rpcErrorResponse(failure);
+    const result = AddParticipantSchema.safeParse(data);
+    if (!result.success) return json({ error: "Phản hồi thêm người tham gia không hợp lệ." }, 503);
+    return json(result.data, 200);
+  }
 
   if (parsed.data.action === "report_payment") {
     const { data, error } = await supabase.rpc("report_public_payment", {
@@ -83,6 +101,9 @@ function rpcErrorResponse(error: { code: string; retry_after_seconds?: number })
   }
   if (error.code === "payment_not_found") {
     return json({ error: "Không tìm thấy khoản thanh toán trong buổi này.", code: error.code }, 404);
+  }
+  if (error.code === "roster_closed") {
+    return json({ error: "Danh sách đã chốt, hiện không nhận thêm người.", code: error.code }, 409);
   }
   if (error.code === "payment_not_reportable") {
     return json({ error: "Khoản thanh toán này không thể cập nhật.", code: error.code }, 409);

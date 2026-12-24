@@ -11,6 +11,9 @@ import type { ActionResult } from "@/app/members/actions";
 export type SessionSaveResult =
   | { ok: true; data: { id: string } }
   | { ok: false; message: string; savedId?: string; requiresConfirmation?: true };
+export type SessionRosterResult =
+  | ActionResult
+  | { ok: false; requiresConfirmation: true; message: string };
 
 export async function setSessionShare(input: unknown) {
   const parsed = z.object({
@@ -58,18 +61,12 @@ export async function saveSession(input: unknown): Promise<SessionSaveResult> {
     day: "2-digit",
   }).format(new Date());
 
-  const { data: members, error: memberReadError } = memberIds.length
-    ? await supabase.from("members").select("id,full_name,is_active").eq("team_id", team.id).in("id", memberIds)
-    : { data: [], error: null };
-
-  if (memberReadError) return { ok: false, message: "Không thể xác thực danh sách thành viên." };
-  const memberById = new Map((members ?? []).map((member) => [member.id, member]));
-
   let existingParticipants: { id: string; member_id: string; status: string }[] = [];
   let existingSessionStatus: "scheduled" | "completed" | "cancelled" | undefined;
+  let existingRosterLockedAt: string | null = null;
   if (id) {
     const [sessionResult, participantsResult] = await Promise.all([
-      supabase.from("sessions").select("id,status").eq("team_id", team.id).eq("id", id).maybeSingle(),
+      supabase.from("sessions").select("id,status,roster_locked_at").eq("team_id", team.id).eq("id", id).maybeSingle(),
       supabase.from("session_participants").select("id,member_id,status").eq("team_id", team.id).eq("session_id", id),
     ]);
     if (sessionResult.error || participantsResult.error) {
@@ -77,11 +74,28 @@ export async function saveSession(input: unknown): Promise<SessionSaveResult> {
     }
     if (!sessionResult.data) return { ok: false, message: "Không tìm thấy buổi đánh cần cập nhật." };
     existingSessionStatus = sessionResult.data.status;
+    existingRosterLockedAt = sessionResult.data.roster_locked_at;
     existingParticipants = participantsResult.data ?? [];
+  }
+
+  const memberIdsToRead = [...new Set([
+    ...memberIds,
+    ...existingParticipants.map((participant) => participant.member_id),
+  ])];
+  const { data: members, error: memberReadError } = memberIdsToRead.length
+    ? await supabase.from("members").select("id,full_name,is_active,is_session_guest").eq("team_id", team.id).in("id", memberIdsToRead)
+    : { data: [], error: null };
+  if (memberReadError) return { ok: false, message: "Không thể xác thực danh sách thành viên." };
+  const memberById = new Map((members ?? []).map((member) => [member.id, member]));
+  const existingMemberParticipants = existingParticipants.filter(
+    (participant) => memberById.get(participant.member_id)?.is_session_guest !== true,
+  );
+
+  if (id) {
     const selectedIds = new Set(memberIds);
-    const participantListChanged = existingParticipants.some((participant) => (
+    const participantListChanged = existingMemberParticipants.some((participant) => (
       participant.status !== "declined" && !selectedIds.has(participant.member_id)
-    )) || memberIds.some((memberId) => !existingParticipants.some((participant) => (
+    )) || memberIds.some((memberId) => !existingMemberParticipants.some((participant) => (
       participant.member_id === memberId && participant.status !== "declined"
     )));
     if (participantListChanged) {
@@ -104,11 +118,12 @@ export async function saveSession(input: unknown): Promise<SessionSaveResult> {
     }
   }
   const status = sessionStatusAfterSave(sessionInput.session_date, todayInVietnam, existingSessionStatus);
+  const rosterLockedAt = existingRosterLockedAt ?? (status === "completed" ? new Date().toISOString() : null);
 
-  const existingByMemberId = new Map(existingParticipants.map((participant) => [participant.member_id, participant]));
+  const existingByMemberId = new Map(existingMemberParticipants.map((participant) => [participant.member_id, participant]));
   const invalidMember = memberIds.find((memberId) => {
     const member = memberById.get(memberId);
-    return !member || (!member.is_active && !existingByMemberId.has(memberId));
+    return !member || member.is_session_guest || (!member.is_active && !existingByMemberId.has(memberId));
   });
   if (invalidMember) {
     return { ok: false, message: "Danh sách có thành viên không tồn tại hoặc đã ngừng hoạt động." };
@@ -123,6 +138,7 @@ export async function saveSession(input: unknown): Promise<SessionSaveResult> {
         team_id: team.id,
         venue_id: venueId,
         status,
+        roster_locked_at: rosterLockedAt,
         fee_per_member_vnd: sessionInput.fee_per_member_vnd,
         court_details: sessionInput.court_details || null,
         notes: sessionInput.notes || null,
@@ -142,6 +158,7 @@ export async function saveSession(input: unknown): Promise<SessionSaveResult> {
         team_id: team.id,
         venue_id: venueId,
         status,
+        roster_locked_at: rosterLockedAt,
         fee_per_member_vnd: sessionInput.fee_per_member_vnd,
         court_details: sessionInput.court_details || null,
         notes: sessionInput.notes || null,
@@ -175,7 +192,7 @@ export async function saveSession(input: unknown): Promise<SessionSaveResult> {
     }
   }
 
-  const rejoinedParticipantIds = existingParticipants
+  const rejoinedParticipantIds = existingMemberParticipants
     .filter((participant) => participant.status === "declined" && selectedIds.has(participant.member_id))
     .map((participant) => participant.id);
   if (rejoinedParticipantIds.length) {
@@ -190,7 +207,7 @@ export async function saveSession(input: unknown): Promise<SessionSaveResult> {
     }
   }
 
-  const deselectedIds = existingParticipants
+  const deselectedIds = existingMemberParticipants
     .filter((participant) => !selectedIds.has(participant.member_id) && participant.status !== "declined")
     .map((participant) => participant.id);
   if (deselectedIds.length) {
@@ -208,14 +225,106 @@ export async function saveSession(input: unknown): Promise<SessionSaveResult> {
   return { ok: true, data: { id: sessionId } };
 }
 
-export async function closeSession(input: unknown): Promise<ActionResult> {
-  const parsed = z.object({ session_id: z.string().uuid("Buổi đánh không hợp lệ.") }).safeParse(input);
+export async function setSessionRosterLock(input: unknown): Promise<SessionRosterResult> {
+  const parsed = z.object({
+    session_id: z.string().uuid("Buổi đánh không hợp lệ."),
+    locked: z.boolean(),
+    confirm_paid_rebalance: z.boolean().optional(),
+  }).safeParse(input);
+  if (!parsed.success) return { ok: false, message: parsed.error.issues[0]?.message ?? "Yêu cầu không hợp lệ." };
+
+  const { supabase, team } = await requireAdminContext();
+  const { data: session, error: sessionError } = await supabase
+    .from("sessions")
+    .select("status,roster_locked_at")
+    .eq("team_id", team.id)
+    .eq("id", parsed.data.session_id)
+    .maybeSingle();
+  if (sessionError) return { ok: false, message: `Không thể kiểm tra danh sách: ${sessionError.message}` };
+  if (!session) return { ok: false, message: "Không tìm thấy buổi đánh." };
+  if (session.status !== "scheduled") return { ok: false, message: "Chỉ có thể mở hoặc chốt danh sách khi buổi chưa đóng." };
+  if (Boolean(session.roster_locked_at) === parsed.data.locked) return { ok: true, data: undefined };
+
+  if (parsed.data.locked) {
+    const { data: paidPayment, error: paymentError } = await supabase
+      .from("payments")
+      .select("id")
+      .eq("team_id", team.id)
+      .eq("session_id", parsed.data.session_id)
+      .eq("status", "paid")
+      .limit(1)
+      .maybeSingle();
+    if (paymentError) return { ok: false, message: `Không thể kiểm tra khoản đã thu: ${paymentError.message}` };
+    if (paidPayment && !parsed.data.confirm_paid_rebalance) {
+      return {
+        ok: false,
+        requiresConfirmation: true,
+        message: "Chốt lại danh sách sẽ tính lại khoản phải trả. Khoản đã xác nhận và số tiền đã thu được giữ nguyên; nếu đã thu vượt mức mới, hệ thống không tự hoàn tiền.",
+      };
+    }
+  }
+
+  const { data, error } = await supabase
+    .from("sessions")
+    .update({ roster_locked_at: parsed.data.locked ? new Date().toISOString() : null })
+    .eq("team_id", team.id)
+    .eq("id", parsed.data.session_id)
+    .eq("status", "scheduled")
+    .select("id")
+    .maybeSingle();
+  if (error) return { ok: false, message: `Không thể cập nhật danh sách: ${error.message}` };
+  if (!data) return { ok: false, message: "Danh sách đã thay đổi. Hãy tải lại trang." };
+  return { ok: true, data: undefined };
+}
+
+export type CloseSessionResult =
+  | ActionResult
+  | { ok: false; requiresConfirmation: true; message: string };
+
+export async function closeSession(input: unknown): Promise<CloseSessionResult> {
+  const parsed = z.object({
+    session_id: z.string().uuid("Buổi đánh không hợp lệ."),
+    confirm_paid_rebalance: z.boolean().optional(),
+  }).safeParse(input);
   if (!parsed.success) return { ok: false, message: parsed.error.issues[0]?.message ?? "Buổi đánh không hợp lệ." };
 
   const { supabase, team } = await requireAdminContext();
+  const { data: session, error: readError } = await supabase
+    .from("sessions")
+    .select("status,roster_locked_at")
+    .eq("team_id", team.id)
+    .eq("id", parsed.data.session_id)
+    .maybeSingle();
+  if (readError) return { ok: false, message: `Không thể kiểm tra buổi đánh: ${readError.message}` };
+  if (!session) return { ok: false, message: "Không tìm thấy buổi đánh." };
+  if (session.status === "completed") return { ok: true, data: undefined };
+  if (session.status !== "scheduled") return { ok: false, message: "Buổi đã bị hủy nên không thể đóng." };
+
+  if (!session.roster_locked_at) {
+    const { data: paidPayment, error: paymentError } = await supabase
+      .from("payments")
+      .select("id")
+      .eq("team_id", team.id)
+      .eq("session_id", parsed.data.session_id)
+      .eq("status", "paid")
+      .limit(1)
+      .maybeSingle();
+    if (paymentError) return { ok: false, message: `Không thể kiểm tra khoản đã thu: ${paymentError.message}` };
+    if (paidPayment && !parsed.data.confirm_paid_rebalance) {
+      return {
+        ok: false,
+        requiresConfirmation: true,
+        message: "Đóng buổi sẽ chốt danh sách và tính lại khoản phải trả. Khoản đã xác nhận và số tiền đã thu được giữ nguyên; nếu đã thu vượt mức mới, hệ thống không tự hoàn tiền.",
+      };
+    }
+  }
+
   const { data, error } = await supabase
     .from("sessions")
-    .update({ status: "completed" })
+    .update({
+      status: "completed",
+      roster_locked_at: session.roster_locked_at ?? new Date().toISOString(),
+    })
     .eq("team_id", team.id)
     .eq("id", parsed.data.session_id)
     .eq("status", "scheduled")
@@ -225,15 +334,15 @@ export async function closeSession(input: unknown): Promise<ActionResult> {
   if (error) return { ok: false, message: `Không thể đóng buổi đánh: ${error.message}` };
   if (data) return { ok: true, data: undefined };
 
-  const { data: session, error: readError } = await supabase
+  const { data: latestSession, error: latestReadError } = await supabase
     .from("sessions")
     .select("status")
     .eq("team_id", team.id)
     .eq("id", parsed.data.session_id)
     .maybeSingle();
-  if (readError) return { ok: false, message: `Không thể kiểm tra buổi đánh: ${readError.message}` };
-  if (!session) return { ok: false, message: "Không tìm thấy buổi đánh." };
-  if (session.status === "completed") return { ok: true, data: undefined };
+  if (latestReadError) return { ok: false, message: `Không thể kiểm tra buổi đánh: ${latestReadError.message}` };
+  if (!latestSession) return { ok: false, message: "Không tìm thấy buổi đánh." };
+  if (latestSession.status === "completed") return { ok: true, data: undefined };
   return { ok: false, message: "Buổi đã bị hủy nên không thể đóng." };
 }
 
@@ -246,7 +355,7 @@ export async function confirmSessionPayment(input: unknown): Promise<ActionResul
   const { supabase, team } = await requireAdminContext();
   const { data: payment, error: paymentReadError } = await supabase
     .from("payments")
-    .select("id,status,amount_due_vnd")
+    .select("id,session_id,status,amount_due_vnd")
     .eq("team_id", team.id)
     .eq("id", parsed.data.payment_id)
     .maybeSingle();
@@ -254,6 +363,14 @@ export async function confirmSessionPayment(input: unknown): Promise<ActionResul
   if (paymentReadError) return { ok: false, message: `Không thể kiểm tra khoản thanh toán: ${paymentReadError.message}` };
   if (!payment) return { ok: false, message: "Không tìm thấy khoản thanh toán trong đội." };
   if (payment.status === "paid") return { ok: true, data: undefined };
+  const { data: session, error: sessionReadError } = await supabase
+    .from("sessions")
+    .select("roster_locked_at")
+    .eq("team_id", team.id)
+    .eq("id", payment.session_id)
+    .maybeSingle();
+  if (sessionReadError) return { ok: false, message: `Không thể kiểm tra trạng thái danh sách: ${sessionReadError.message}` };
+  if (!session?.roster_locked_at) return { ok: false, message: "Chỉ có thể xác nhận khoản thu sau khi chốt danh sách." };
   if (payment.status !== "pending" || payment.amount_due_vnd <= 0) {
     return { ok: false, message: "Khoản thanh toán này không còn cần thu." };
   }

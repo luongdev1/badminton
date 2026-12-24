@@ -145,19 +145,25 @@ export type Database = {
           id: string;
           team_id: string;
           full_name: string;
+          gender: "male" | "female" | null;
           phone: string | null;
           role: "manager" | "member";
           is_active: boolean;
           archived_at: string | null;
+          is_session_guest: boolean;
+          guest_session_id: string | null;
         },
         Partial<TimestampFields> & {
           id?: string;
           team_id: string;
           full_name: string;
+          gender?: "male" | "female" | null;
           phone?: string | null;
           role?: "manager" | "member";
           is_active?: boolean;
           archived_at?: string | null;
+          is_session_guest?: boolean;
+          guest_session_id?: string | null;
         }
       >;
       sessions: TableShape<
@@ -175,6 +181,7 @@ export type Database = {
           fee_per_member_vnd: number;
           notes: string | null;
           share_token_hash: string | null;
+          roster_locked_at: string | null;
         },
         Partial<TimestampFields> & {
           id?: string;
@@ -190,6 +197,7 @@ export type Database = {
           fee_per_member_vnd?: number;
           notes?: string | null;
           share_token_hash?: string | null;
+          roster_locked_at?: string | null;
         }
       >;
       session_participants: TableShape<
@@ -446,6 +454,10 @@ export type Database = {
       };
       get_public_session_share: {
         Args: { p_token_hash: string };
+        Returns: Json;
+      };
+      add_public_session_participant: {
+        Args: { p_token_hash: string; p_name: string; p_gender: string };
         Returns: Json;
       };
       report_public_payment: {

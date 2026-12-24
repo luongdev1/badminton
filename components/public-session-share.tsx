@@ -1,13 +1,14 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { z } from "zod";
 import type { infer as Infer } from "zod";
-import { CalendarDays, Clock3, MapPin, RefreshCw, UsersRound } from "lucide-react";
+import { CalendarDays, Clock3, MapPin, RefreshCw, UserPlus, UsersRound } from "lucide-react";
 import { BankPaymentCard } from "@/components/bank-payment-card";
-import { Card, PageHeading } from "@/components/ui";
+import { Button, Card, PageHeading } from "@/components/ui";
 import { longDate, money } from "@/lib/format";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
-import { publicSessionShareSchema } from "@/lib/validation";
+import { publicSessionShareSchema, publicShareRequestSchema } from "@/lib/validation";
 
 type ShareData = Infer<typeof publicSessionShareSchema>;
 const SHARE_TOKEN_STORAGE_KEY = "rallyteam.public-share-token";
@@ -19,6 +20,9 @@ export function PublicSessionShare({ initialToken }: { initialToken?: string }) 
   const [message, setMessage] = useState("");
   const [updatingPaymentId, setUpdatingPaymentId] = useState<string | null>(null);
   const [reportedPaymentOverrides, setReportedPaymentOverrides] = useState<Record<string, boolean>>({});
+  const [participantName, setParticipantName] = useState("");
+  const [participantGender, setParticipantGender] = useState<"male" | "female" | "">("");
+  const [addingParticipant, setAddingParticipant] = useState(false);
   const supabase = useMemo(() => createSupabaseBrowserClient(), []);
 
   const loadShare = useCallback(async (shareToken: string, showLoading = false): Promise<boolean> => {
@@ -104,6 +108,55 @@ export function PublicSessionShare({ initialToken }: { initialToken?: string }) 
     }
   }
 
+  async function addParticipant(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!token || addingParticipant) return;
+    const parsed = publicShareRequestSchema.safeParse({
+      action: "add_participant",
+      token,
+      name: participantName,
+      gender: participantGender,
+    });
+    if (!parsed.success) {
+      setMessage(parsed.error.issues[0]?.message ?? "Vui lòng nhập tên và chọn giới tính.");
+      return;
+    }
+
+    setAddingParticipant(true);
+    setMessage("");
+    try {
+      const response = await fetch("/api/public-share", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        cache: "no-store",
+        body: JSON.stringify(parsed.data),
+      });
+      const result: unknown = await response.json();
+      if (!response.ok) {
+        const error = result && typeof result === "object" && "error" in result && typeof result.error === "string"
+          ? result.error
+          : "Không thể thêm người tham gia.";
+        setMessage(error);
+        return;
+      }
+      const added = z.object({ ok: z.literal(true), added: z.boolean() }).safeParse(result);
+      if (!added.success) {
+        setMessage("Phản hồi thêm người tham gia không hợp lệ.");
+        return;
+      }
+      if (added.data.added) {
+        setParticipantName("");
+        setParticipantGender("");
+      }
+      await loadShare(token);
+      setMessage(added.data.added ? "Đã thêm vào danh sách buổi đánh." : "Tên này đã có trong danh sách.");
+    } catch {
+      setMessage("Lỗi kết nối. Kiểm tra mạng rồi thử lại.");
+    } finally {
+      setAddingParticipant(false);
+    }
+  }
+
   useEffect(() => {
     const hasFragment = window.location.hash.length > 1;
     const fragmentToken = window.location.hash.slice(1);
@@ -143,6 +196,9 @@ export function PublicSessionShare({ initialToken }: { initialToken?: string }) 
   }
 
   const { session, team, expenses, participants, totals } = share;
+  const maleCount = participants.filter((participant) => participant.gender === "male").length;
+  const femaleCount = participants.filter((participant) => participant.gender === "female").length;
+  const unknownGenderCount = participants.length - maleCount - femaleCount;
   const qrImageUrl = team.qr_storage_path
     ? team.qr_storage_path.startsWith("https://")
       ? team.qr_storage_path
@@ -163,8 +219,12 @@ export function PublicSessionShare({ initialToken }: { initialToken?: string }) 
 
     <div className="mb-5 grid gap-3 sm:grid-cols-3">
       <Summary label="Tổng chi phí" amount={totals.expenses_vnd} />
-      <Summary label="Đã xác nhận" amount={totals.collected_vnd} />
-      <Summary label="Còn thiếu" amount={totals.outstanding_vnd} />
+      {share.roster_locked
+        ? <>
+          <Summary label="Đã xác nhận" amount={totals.collected_vnd} />
+          <Summary label="Còn thiếu" amount={totals.outstanding_vnd} />
+        </>
+        : <Card className="p-4 sm:col-span-2"><p className="text-sm font-semibold text-ink">Đang nhận đăng ký</p><p className="mt-1 text-xs leading-5 text-muted">Khoản phải trả sẽ được tính sau khi quản lý chốt danh sách.</p></Card>}
     </div>
 
     {expenses.length > 0 && <Card className="mb-5 overflow-hidden">
@@ -176,48 +236,77 @@ export function PublicSessionShare({ initialToken }: { initialToken?: string }) 
       <BankPaymentCard settings={team} qrImageUrl={qrImageUrl} />
       <Card className="overflow-hidden">
         <div className="flex items-center justify-between border-b border-line px-5 py-5">
-          <div><h2 className="font-bold text-ink">Thành viên và thanh toán</h2><p className="mt-1 text-xs text-muted">{participants.length} người tham gia</p></div>
+          <div>
+            <h2 className="font-bold text-ink">Thành viên và thanh toán</h2>
+            <p className="mt-1 text-xs text-muted">{participants.length} người · Nam {maleCount} · Nữ {femaleCount}{unknownGenderCount ? ` · Chưa rõ ${unknownGenderCount}` : ""}</p>
+          </div>
           <UsersRound size={20} className="text-brand" />
         </div>
         {participants.length
-          ? <div className="divide-y divide-line px-4 sm:px-5">{participants.map((participant) => {
-            const isPaid = participant.payment_status === "paid";
-            const isReportedPaid = isPaid || (reportedPaymentOverrides[participant.payment_id] ?? (participant.reported_paid_at !== null));
-            const statusLabel = participant.payment_status === "paid"
-              ? "Đã ghi nhận thanh toán"
-              : participant.payment_status === "waived"
-                ? "Miễn thu"
-                : participant.payment_status === "refunded"
-                  ? "Đã hoàn"
-                  : isReportedPaid
-                    ? "Đã thanh toán · chờ xác nhận"
-                    : "Chưa ghi nhận";
-            return <div key={participant.payment_id} className="flex items-center gap-3 py-4">
+          ? <div className="divide-y divide-line px-4 sm:px-5">{participants.map((participant, index) => {
+            const paymentId = participant.payment_id;
+            const isPaid = share.roster_locked && participant.payment_status === "paid";
+            const paymentOverride = paymentId ? reportedPaymentOverrides[paymentId] : undefined;
+            const isReportedPaid = share.roster_locked && (isPaid || (paymentOverride ?? (participant.reported_paid_at !== null)));
+            const statusLabel = !share.roster_locked
+              ? "Chưa chốt"
+              : participant.payment_status === "paid"
+                ? "Đã ghi nhận thanh toán"
+                : participant.payment_status === "waived"
+                  ? "Miễn thu"
+                  : participant.payment_status === "refunded"
+                    ? "Đã hoàn"
+                    : isReportedPaid
+                      ? "Đã thanh toán · chờ xác nhận"
+                      : "Chưa ghi nhận";
+            return <div key={participant.payment_id ?? `${participant.name}-${index}`} className="flex items-center gap-3 py-4">
               <span className="min-w-0 flex-1">
                 <strong className="block truncate text-sm text-ink">{participant.name}</strong>
-                <small className="mt-1 block text-xs text-muted">Cần chuyển: {money(participant.amount_to_pay_vnd)}</small>
+                <small className="mt-1 block text-xs text-muted">{participant.gender === "male" ? "Nam" : participant.gender === "female" ? "Nữ" : "Chưa rõ giới tính"}{participant.is_guest ? " · Khách đăng ký" : ""}</small>
+                {share.roster_locked && <small className="mt-1 block text-xs text-muted">Cần chuyển: {money(participant.amount_to_pay_vnd)}</small>}
                 {participant.paid_at && isPaid && <small className="mt-1 block text-xs text-emerald-700">Xác nhận lúc {new Intl.DateTimeFormat("vi-VN", { dateStyle: "short", timeStyle: "short" }).format(new Date(participant.paid_at))}</small>}
-                {participant.payment_status === "pending" && participant.amount_due_vnd > 0 && <label className="mt-2 inline-flex cursor-pointer items-center gap-2 text-xs font-medium text-ink">
+                {share.roster_locked && paymentId && participant.payment_status === "pending" && participant.amount_due_vnd > 0 && <label className="mt-2 inline-flex cursor-pointer items-center gap-2 text-xs font-medium text-ink">
                   <input
                     type="checkbox"
                     checked={isReportedPaid}
                     disabled={updatingPaymentId !== null}
-                    onChange={(event) => void reportPayment(participant.payment_id, event.currentTarget.checked)}
+                    onChange={(event) => void reportPayment(paymentId, event.currentTarget.checked)}
                     className="h-4 w-4 accent-emerald-600"
                   />
                   Tôi đã thanh toán
-                  {updatingPaymentId === participant.payment_id && <RefreshCw size={13} className="animate-spin text-brand" />}
+                  {updatingPaymentId === paymentId && <RefreshCw size={13} className="animate-spin text-brand" />}
                 </label>}
               </span>
               <span className={`max-w-36 shrink-0 rounded-xl px-3 py-3 text-center text-xs font-semibold ${isPaid ? "bg-emerald-50 text-emerald-800" : isReportedPaid ? "bg-amber-50 text-amber-800" : "bg-slate-100 text-slate-600"}`}>{statusLabel}</span>
             </div>;
           })}</div>
           : <p className="p-6 text-sm text-muted">Chưa có thành viên tham gia.</p>}
+        {share.can_add_participants && <form onSubmit={addParticipant} className="space-y-4 border-t border-line bg-slate-50/60 p-4 sm:p-5">
+          <div className="flex items-center gap-2"><UserPlus size={17} className="text-brand" /><h3 className="text-sm font-bold text-ink">Đăng ký tham gia</h3></div>
+          <label className="block text-sm font-medium text-ink">Họ và tên<input required maxLength={120} value={participantName} onChange={(event) => setParticipantName(event.currentTarget.value)} placeholder="Nhập tên của bạn" className="mt-2 h-11 w-full rounded-xl border border-line bg-white px-3 text-sm outline-none focus:border-brand" /></label>
+          <fieldset>
+            <legend className="mb-2 text-sm font-medium text-ink">Giới tính</legend>
+            <div className="flex gap-2">
+              {([{ value: "male", label: "Nam" }, { value: "female", label: "Nữ" }] as const).map((option) => (
+                <label key={option.value} className="inline-flex min-h-10 cursor-pointer items-center gap-2 rounded-xl border border-line bg-white px-4 text-sm font-medium text-ink">
+                  <input type="radio" name="share-participant-gender" value={option.value} checked={participantGender === option.value} onChange={() => setParticipantGender(option.value)} required className="accent-emerald-600" />
+                  {option.label}
+                </label>
+              ))}
+            </div>
+          </fieldset>
+          <Button type="submit" disabled={addingParticipant || !participantName.trim() || !participantGender}>
+            {addingParticipant ? <RefreshCw size={16} className="animate-spin" /> : <UserPlus size={16} />}
+            {addingParticipant ? "Đang thêm..." : "Thêm vào danh sách"}
+          </Button>
+        </form>}
       </Card>
     </div>
 
     <p className="mt-5 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm leading-6 text-amber-900">
-      Đánh dấu “Tôi đã thanh toán” chỉ là thông báo để quản lý kiểm tra. Khoản thu chỉ được ghi nhận sau khi quản lý xác nhận; thông tin không được đối chiếu tự động với ngân hàng. Dữ liệu làm mới khoảng mỗi 15 giây.
+      {share.roster_locked
+        ? "Đánh dấu “Tôi đã thanh toán” chỉ là thông báo để quản lý kiểm tra. Khoản thu chỉ được ghi nhận sau khi quản lý xác nhận; thông tin không được đối chiếu tự động với ngân hàng."
+        : "Danh sách đang mở; khoản phải trả và xác nhận thanh toán sẽ xuất hiện sau khi quản lý chốt danh sách."} Dữ liệu làm mới khoảng mỗi 15 giây.
     </p>
   </div>;
 }

@@ -16,7 +16,7 @@ export async function createMember(input: unknown): Promise<ActionResult<{ id: s
   const { supabase, team } = await requireAdminContext();
   const { data, error } = await supabase
     .from("members")
-    .insert({ team_id: team.id, full_name: parsed.data.full_name })
+    .insert({ team_id: team.id, full_name: parsed.data.full_name, gender: parsed.data.gender })
     .select("id")
     .single();
 
@@ -35,9 +35,10 @@ export async function updateMember(input: unknown): Promise<ActionResult> {
   const { supabase, team } = await requireAdminContext();
   const { data, error } = await supabase
     .from("members")
-    .update({ full_name: parsed.data.full_name })
+    .update({ full_name: parsed.data.full_name, gender: parsed.data.gender })
     .eq("team_id", team.id)
     .eq("id", parsed.data.member_id)
+    .eq("is_session_guest", false)
     .select("id")
     .maybeSingle();
 
@@ -61,6 +62,7 @@ export async function setMemberActive(input: unknown): Promise<ActionResult> {
     })
     .eq("team_id", team.id)
     .eq("id", parsed.data.member_id)
+    .eq("is_session_guest", false)
     .select("id")
     .maybeSingle();
 

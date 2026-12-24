@@ -11,7 +11,7 @@ import type { MemberRow, SessionRow } from "@/lib/supabase/data";
 
 const inputClass = "mt-2 h-12 w-full rounded-xl border border-line bg-white px-3.5 text-sm text-ink outline-none transition placeholder:text-slate-400 focus:border-brand focus:ring-2 focus:ring-emerald-100";
 
-type ParticipantOption = { member_id: string; status: string; member_name_snapshot: string };
+type ParticipantOption = { member_id: string; status: string; member_name_snapshot: string; is_session_guest?: boolean };
 
 export function SessionForm({
   initial,
@@ -26,12 +26,16 @@ export function SessionForm({
 }) {
   const router = useRouter();
   const editing = Boolean(initial);
-  const [selectedIds, setSelectedIds] = useState(() => participants.filter((item) => item.status !== "declined").map((item) => item.member_id));
+  const [selectedIds, setSelectedIds] = useState(() => participants
+    .filter((item) => item.status !== "declined" && !item.is_session_guest)
+    .map((item) => item.member_id));
   const [message, setMessage] = useState("");
   const [isError, setIsError] = useState(false);
   const [pending, startTransition] = useTransition();
   const memberIds = new Set(members.map((member) => member.id));
-  const historicalParticipants = participants.filter((participant) => !memberIds.has(participant.member_id) && participant.status !== "declined");
+  const historicalParticipants = participants.filter((participant) => (
+    !participant.is_session_guest && !memberIds.has(participant.member_id) && participant.status !== "declined"
+  ));
   const options = [
     ...members.filter((member) => member.is_active || selectedIds.includes(member.id)),
     ...historicalParticipants.map((participant) => ({
@@ -43,7 +47,9 @@ export function SessionForm({
 
   function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const currentParticipantIds = participants.filter((item) => item.status !== "declined").map((item) => item.member_id);
+    const currentParticipantIds = participants
+      .filter((item) => item.status !== "declined" && !item.is_session_guest)
+      .map((item) => item.member_id);
     const removedIds = currentParticipantIds.filter((id) => !selectedIds.includes(id));
     if (removedIds.length && !window.confirm(`Bỏ ${removedIds.length} thành viên khỏi danh sách tham gia? Lịch sử tham gia cũ vẫn được giữ.`)) return;
     const formData = new FormData(event.currentTarget);

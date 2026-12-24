@@ -5,6 +5,7 @@ import { ExpenseManager } from "@/components/expense-manager";
 import { BankPaymentCard } from "@/components/bank-payment-card";
 import { SessionShareControl } from "@/components/session-share-control";
 import { CloseSessionButton } from "@/components/close-session-button";
+import { SessionRosterButton } from "@/components/session-roster-button";
 import { PaymentConfirmationButton } from "@/components/payment-confirmation-button";
 import { Badge, Card, PageHeading } from "@/components/ui";
 import { longDate, money } from "@/lib/format";
@@ -17,6 +18,9 @@ export default async function SessionDetailPage({ params }: { params: { id: stri
   const settings = detail.teamSettings;
   const { session, participants, expenses, expectedVnd, collectedVnd, outstandingVnd, expensesVnd, unallocatedVnd } = detail;
   const activeParticipants = participants.filter((participant) => participant.status !== "declined");
+  const maleCount = activeParticipants.filter((participant) => participant.gender === "male").length;
+  const femaleCount = activeParticipants.filter((participant) => participant.gender === "female").length;
+  const unknownGenderCount = activeParticipants.length - maleCount - femaleCount;
   const supabase = createSupabasePublicServerClient();
   const qrImageUrl = settings.qr_storage_path
     ? settings.qr_storage_path.startsWith("https://")
@@ -27,7 +31,7 @@ export default async function SessionDetailPage({ params }: { params: { id: stri
   return (
     <>
       <Link href="/sessions" className="mb-5 inline-flex items-center gap-2 text-sm font-semibold text-muted hover:text-brand"><ArrowLeft size={16} />Quay lại danh sách</Link>
-      <PageHeading eyebrow="Chi tiết buổi đánh" title={session.title} description={longDate(session.session_date)} action={<div className="flex flex-wrap gap-2"><SessionShareControl sessionId={session.id} initialShareEnabled={Boolean(session.share_token_hash)} />{session.status === "scheduled" && <CloseSessionButton sessionId={session.id} />}<Link href={`/sessions/${session.id}/edit`} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-line bg-white px-4 text-sm font-semibold text-ink hover:border-brand hover:text-brand"><Pencil size={16} />Chỉnh sửa</Link></div>} />
+      <PageHeading eyebrow="Chi tiết buổi đánh" title={session.title} description={longDate(session.session_date)} action={<div className="flex flex-wrap gap-2"><SessionShareControl sessionId={session.id} initialShareEnabled={Boolean(session.share_token_hash)} />{session.status === "scheduled" && <SessionRosterButton sessionId={session.id} locked={Boolean(session.roster_locked_at)} />}{session.status === "scheduled" && <CloseSessionButton sessionId={session.id} />}<Link href={`/sessions/${session.id}/edit`} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-line bg-white px-4 text-sm font-semibold text-ink hover:border-brand hover:text-brand"><Pencil size={16} />Chỉnh sửa</Link></div>} />
 
       <div className="grid gap-5 xl:grid-cols-[1.4fr_1fr]">
         <Card className="p-5 sm:p-7">
@@ -44,28 +48,33 @@ export default async function SessionDetailPage({ params }: { params: { id: stri
         <Card className="p-5 sm:p-7">
           <div className="flex items-center gap-3"><span className="flex h-11 w-11 items-center justify-center rounded-xl bg-sky-50 text-sky-700"><Wallet size={20} /></span><div><h2 className="font-bold text-ink">Tổng quan chi phí</h2><p className="text-xs text-muted">Dữ liệu đang lưu trong đội</p></div></div>
           <div className="mt-6 space-y-4">
-            <Row label="Thành viên tham gia" value={`${activeParticipants.length} người`} />
-            <Row label="Dự kiến thu theo chia đều" value={money(expectedVnd)} bold />
-            <Row label="Đã thu" value={money(collectedVnd)} />
+            <Row label="Thành viên tham gia" value={`${activeParticipants.length} người · Nam ${maleCount} · Nữ ${femaleCount}${unknownGenderCount ? ` · Chưa rõ ${unknownGenderCount}` : ""}`} />
+            <Row label="Danh sách" value={session.roster_locked_at ? "Đã chốt" : "Đang mở · chưa tính tiền"} />
+            {session.roster_locked_at && <Row label="Dự kiến thu theo chia đều" value={money(expectedVnd)} bold />}
+            {session.roster_locked_at && <Row label="Đã thu" value={money(collectedVnd)} />}
             <Row label="Tổng khoản chi" value={money(expensesVnd)} />
-            <div className="flex items-center justify-between border-t border-line pt-4"><span className="text-sm text-muted">Còn cần thu</span><span className="font-bold text-amber-700">{money(outstandingVnd)}</span></div>
+            {session.roster_locked_at && <div className="flex items-center justify-between border-t border-line pt-4"><span className="text-sm text-muted">Còn cần thu</span><span className="font-bold text-amber-700">{money(outstandingVnd)}</span></div>}
           </div>
         </Card>
       </div>
-      {unallocatedVnd > 0 && <div className="mt-5 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm leading-6 text-amber-900">Chưa có người tham gia để chia {money(unallocatedVnd)} chi phí. Thêm người tham gia để hệ thống phân bổ khoản phải trả.</div>}
+      {!session.roster_locked_at
+        ? <div className="mt-5 rounded-xl border border-sky-200 bg-sky-50 p-4 text-sm leading-6 text-sky-900">Danh sách đang mở. Khoản phải trả sẽ được tính khi bạn chốt danh sách.</div>
+        : unallocatedVnd > 0 && <div className="mt-5 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm leading-6 text-amber-900">Chưa có người tham gia để chia {money(unallocatedVnd)} chi phí. Thêm người tham gia để hệ thống phân bổ khoản phải trả.</div>}
 
       <Card className="mt-5 overflow-hidden">
-        <div className="flex items-center justify-between border-b border-line px-5 py-5"><div><h2 className="font-bold text-ink">Danh sách tham gia</h2><p className="mt-1 text-xs text-muted">{activeParticipants.length} người đang được tính vào buổi đánh</p></div><Badge tone="blue">{activeParticipants.length} người</Badge></div>
-        {participants.length === 0 ? <p className="p-8 text-center text-sm text-muted">Chưa chọn thành viên tham gia.</p> : <div className="grid gap-3 p-4 sm:grid-cols-2 lg:grid-cols-3">{participants.map((participant) => <div key={participant.id} className={`flex items-center gap-3 rounded-xl border border-line p-3 ${participant.status === "declined" ? "opacity-60" : ""}`}><span className="flex h-10 w-10 items-center justify-center rounded-full bg-emerald-100 text-xs font-bold text-emerald-700">{participant.member_name_snapshot.split(/\s+/).map((part) => part[0]).join("").slice(-2).toUpperCase()}</span><span className="min-w-0 flex-1"><strong className="block truncate text-sm text-ink">{participant.member_name_snapshot}</strong><small className="block text-xs text-muted">{participant.status === "declined" ? "Đã rút khỏi buổi" : participant.status === "attended" ? "Đã tham gia" : participant.status === "absent" ? "Vắng mặt" : "Đã xác nhận"}</small>{participant.status !== "declined" && <small className="mt-1 block text-xs font-semibold text-ink">Phải trả: {money(participant.payment_due_vnd)}{participant.payment_status === "paid" ? ` · Đã thu: ${money(participant.payment_amount_vnd ?? 0)}` : participant.payment_status === "waived" ? " · Đã miễn" : participant.payment_status === "refunded" ? " · Đã hoàn" : ""}</small>}{participant.payment_status === "pending" && participant.reported_paid_at && <small className="mt-1 block text-xs font-semibold text-amber-700">Thành viên báo đã thanh toán · cần xác nhận</small>}</span>{participant.payment_status === "pending" && participant.payment_id && participant.payment_due_vnd > 0 && <PaymentConfirmationButton paymentId={participant.payment_id} />}</div>)}</div>}
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line px-5 py-5"><div><h2 className="font-bold text-ink">Danh sách tham gia</h2><p className="mt-1 text-xs text-muted">{activeParticipants.length} người · Nam {maleCount} · Nữ {femaleCount}{unknownGenderCount ? ` · Chưa rõ ${unknownGenderCount}` : ""}</p></div><Badge tone={session.roster_locked_at ? "blue" : "green"}>{session.roster_locked_at ? "Đã chốt" : "Đang nhận đăng ký"}</Badge></div>
+        {participants.length === 0 ? <p className="p-8 text-center text-sm text-muted">Chưa có người tham gia.</p> : <div className="grid gap-3 p-4 sm:grid-cols-2 lg:grid-cols-3">{participants.map((participant) => <div key={participant.id} className={`flex items-center gap-3 rounded-xl border border-line p-3 ${participant.status === "declined" ? "opacity-60" : ""}`}><span className="flex h-10 w-10 items-center justify-center rounded-full bg-emerald-100 text-xs font-bold text-emerald-700">{participant.member_name_snapshot.split(/\s+/).map((part) => part[0]).join("").slice(-2).toUpperCase()}</span><span className="min-w-0 flex-1"><strong className="block truncate text-sm text-ink">{participant.member_name_snapshot}</strong><small className="block text-xs text-muted">{participant.status === "declined" ? "Đã rút khỏi buổi" : participant.is_session_guest ? "Khách đăng ký qua link" : participant.status === "attended" ? "Đã tham gia" : participant.status === "absent" ? "Vắng mặt" : "Đã xác nhận"}{participant.gender ? ` · ${participant.gender === "male" ? "Nam" : "Nữ"}` : ""}</small>{session.roster_locked_at && participant.status !== "declined" && <small className="mt-1 block text-xs font-semibold text-ink">Phải trả: {money(participant.payment_due_vnd)}{participant.payment_status === "paid" ? ` · Đã thu: ${money(participant.payment_amount_vnd ?? 0)}` : participant.payment_status === "waived" ? " · Đã miễn" : participant.payment_status === "refunded" ? " · Đã hoàn" : ""}</small>}{session.roster_locked_at && participant.payment_status === "pending" && participant.reported_paid_at && <small className="mt-1 block text-xs font-semibold text-amber-700">Thành viên báo đã thanh toán · cần xác nhận</small>}</span>{session.roster_locked_at && participant.payment_status === "pending" && participant.payment_id && participant.payment_due_vnd > 0 && <PaymentConfirmationButton paymentId={participant.payment_id} />}</div>)}</div>}
       </Card>
 
       <section className="mt-5 grid gap-5 xl:grid-cols-[1.2fr_0.8fr]">
         <BankPaymentCard settings={settings} qrImageUrl={qrImageUrl} />
         <Card className="p-5 sm:p-7">
           <h2 className="font-bold text-ink">Khoản phải trả từng người</h2>
-          <p className="mt-1 text-sm text-muted">Chỉ tính thành viên đang tham gia; số tiền được phân bổ bởi database.</p>
+          <p className="mt-1 text-sm text-muted">{session.roster_locked_at ? "Số tiền được phân bổ bởi database." : "Chốt danh sách để tính khoản phải trả."}</p>
           <div className="mt-4 space-y-3">
-            {activeParticipants.length ? activeParticipants.map((participant) => <div key={participant.id} className="flex items-center justify-between gap-3 rounded-xl bg-slate-50 px-3 py-3"><span className="min-w-0 truncate text-sm font-medium text-ink">{participant.member_name_snapshot}</span><strong className="shrink-0 text-sm text-brand">{money(participant.payment_due_vnd)}</strong></div>) : <p className="rounded-xl bg-slate-50 p-4 text-sm text-muted">Chưa có thành viên được tính phí.</p>}
+            {!session.roster_locked_at
+              ? <p className="rounded-xl bg-slate-50 p-4 text-sm text-muted">Danh sách đang mở, chưa tính tiền.</p>
+              : activeParticipants.length ? activeParticipants.map((participant) => <div key={participant.id} className="flex items-center justify-between gap-3 rounded-xl bg-slate-50 px-3 py-3"><span className="min-w-0 truncate text-sm font-medium text-ink">{participant.member_name_snapshot}</span><strong className="shrink-0 text-sm text-brand">{money(participant.payment_due_vnd)}</strong></div>) : <p className="rounded-xl bg-slate-50 p-4 text-sm text-muted">Chưa có thành viên được tính phí.</p>}
           </div>
         </Card>
       </section>

@@ -4,6 +4,7 @@ const MAX_VND = Number.MAX_SAFE_INTEGER;
 
 export const memberInputSchema = z.object({
   full_name: z.string().trim().min(1, "Vui lòng nhập tên thành viên.").max(120, "Tên thành viên quá dài."),
+  gender: z.enum(["male", "female"]).nullable().default(null),
 });
 
 export const memberStatusSchema = z.object({
@@ -86,6 +87,8 @@ export const teamSettingsSchema = z.object({
 
 export const publicSessionShareSchema = z.object({
   ok: z.literal(true),
+  roster_locked: z.boolean(),
+  can_add_participants: z.boolean(),
   session: z.object({
     title: z.string(),
     session_date: z.string(),
@@ -109,8 +112,10 @@ export const publicSessionShareSchema = z.object({
     amount_vnd: z.number().int().nonnegative(),
   })),
   participants: z.array(z.object({
-    payment_id: z.string().uuid(),
+    payment_id: z.string().uuid().nullable(),
     name: z.string(),
+    gender: z.enum(["male", "female"]).nullable(),
+    is_guest: z.boolean(),
     payment_status: z.enum(["pending", "paid", "waived", "refunded"]),
     amount_due_vnd: z.number().int().nonnegative(),
     amount_to_pay_vnd: z.number().int().nonnegative(),
@@ -136,6 +141,12 @@ export const publicShareRequestSchema = z.discriminatedUnion("action", [
     token: shareTokenSchema,
     payment_id: z.string().uuid(),
     reported_paid: z.boolean(),
+  }).strict(),
+  z.object({
+    action: z.literal("add_participant"),
+    token: shareTokenSchema,
+    name: z.string().trim().min(1, "Vui lòng nhập tên.").max(120, "Tên quá dài."),
+    gender: z.enum(["male", "female"], { message: "Vui lòng chọn giới tính." }),
   }).strict(),
 ]);
 

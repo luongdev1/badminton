@@ -40,12 +40,13 @@ export function SessionShareControl({ sessionId, initialShareEnabled }: { sessio
 
   return <div className="flex flex-wrap items-center gap-2">
     {enabled ? <>
-      {newToken
-        ? <button type="button" onClick={copyLink} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-line bg-white px-4 text-sm font-semibold text-ink hover:border-brand hover:text-brand"><Copy size={16} />Sao chép link</button>
-        : <span className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-emerald-50 px-3 text-xs font-semibold text-emerald-800"><Check size={15} />Link đang hoạt động</span>}
-      <button type="button" disabled={pending} onClick={() => update(true)} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-line bg-white px-4 text-sm font-semibold text-ink hover:border-brand hover:text-brand disabled:opacity-50"><RefreshCw size={16} />{pending ? "Đang tạo..." : "Tạo lại link"}</button>
-      <button type="button" disabled={pending} onClick={() => update(false)} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-rose-200 bg-white px-4 text-sm font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50"><Link2Off size={16} />{pending ? "Đang xử lý..." : "Thu hồi link"}</button>
-    </> : <button type="button" disabled={pending} onClick={() => update(true)} className="inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-line bg-white px-4 text-sm font-semibold text-ink hover:border-brand hover:text-brand disabled:opacity-50"><Link2 size={16} />{pending ? "Đang tạo..." : "Tạo link chia sẻ"}</button>}
-    {message && <span role="status" aria-live="polite" className="flex basis-full items-center gap-1 text-xs text-muted">{newToken && message.startsWith("Đã tạo") ? <Check size={14} /> : null}{message}</span>}
+      <span className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-emerald-50 px-3 text-xs font-semibold text-emerald-800"><Check size={15} />Link đang hoạt động</span>
+      <button type="button" disabled={pending} onClick={() => update(true)} className="inline-flex min-h-11 min-w-40 items-center justify-center gap-2 rounded-xl border border-line bg-white px-4 text-sm font-semibold text-ink hover:border-brand hover:text-brand disabled:opacity-50"><RefreshCw size={16} className={pending ? "animate-spin" : ""} />Tạo lại link</button>
+      <button type="button" disabled={pending} onClick={() => update(false)} className="inline-flex min-h-11 min-w-40 items-center justify-center gap-2 rounded-xl border border-rose-200 bg-white px-4 text-sm font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50"><Link2Off size={16} />Thu hồi link</button>
+    </> : <button type="button" disabled={pending} onClick={() => update(true)} className="inline-flex min-h-11 min-w-44 items-center justify-center gap-2 rounded-xl border border-line bg-white px-4 text-sm font-semibold text-ink hover:border-brand hover:text-brand disabled:opacity-50"><Link2 size={16} className={pending ? "animate-pulse" : ""} />Tạo link chia sẻ</button>}
+    {(message || (enabled && newToken)) && <div role="status" aria-live="polite" className="flex basis-full flex-wrap items-center gap-2 text-xs text-muted">
+      {enabled && newToken && <button type="button" onClick={copyLink} className="inline-flex min-h-9 items-center justify-center gap-2 rounded-lg border border-line bg-white px-3 font-semibold text-ink hover:border-brand hover:text-brand"><Copy size={14} />Sao chép link</button>}
+      <span className="flex items-center gap-1">{newToken && message.startsWith("Đã tạo") ? <Check size={14} /> : null}{message}</span>
+    </div>}
   </div>;
 }

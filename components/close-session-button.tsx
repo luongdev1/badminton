@@ -12,11 +12,15 @@ export function CloseSessionButton({ sessionId }: { sessionId: string }) {
   const [error, setError] = useState("");
 
   function handleClose() {
-    if (!window.confirm("Đóng buổi đánh này? Toàn bộ thành viên, khoản chi và lịch sử thanh toán sẽ được giữ nguyên.")) return;
+    if (!window.confirm("Đóng buổi đánh và chốt danh sách? Thành viên, khoản chi và lịch sử thanh toán sẽ được giữ nguyên.")) return;
     setError("");
     startTransition(async () => {
       try {
-        const result = await closeSession({ session_id: sessionId });
+        let result = await closeSession({ session_id: sessionId });
+        if (!result.ok && "requiresConfirmation" in result && result.requiresConfirmation) {
+          if (!window.confirm(result.message)) return;
+          result = await closeSession({ session_id: sessionId, confirm_paid_rebalance: true });
+        }
         if (!result.ok) {
           setError(result.message);
           return;

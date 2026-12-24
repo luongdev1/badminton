@@ -32,6 +32,7 @@ export type SessionSummary = Pick<SessionRow,
   | "notes"
   | "created_at"
   | "updated_at"
+  | "roster_locked_at"
 > & {
   attendee_count: number;
   expected_vnd: number;
@@ -68,7 +69,7 @@ export type SessionSummary = Pick<SessionRow,
 
 export async function getMembers(includeInactive = true) {
   const { supabase, team } = await requireAdminContext();
-  let query = supabase.from("members").select("*").eq("team_id", team.id).order("full_name");
+  let query = supabase.from("members").select("*").eq("team_id", team.id).eq("is_session_guest", false).order("full_name");
   if (!includeInactive) query = query.eq("is_active", true);
   const { data, error } = await query;
   if (error) throw new Error(`Could not load members: ${error.message}`);
@@ -103,7 +104,7 @@ async function loadSessions(context: AdminContext, includeReportDetails = false)
       error,
     }));
   const [sessionsResult, participantsResult, paymentsResult, expensesResult, paymentAuditResult] = await Promise.all([
-    supabase.from("sessions").select("id,team_id,venue_id,title,session_date,starts_at,ends_at,venue,court_details,status,fee_per_member_vnd,notes,created_at,updated_at").eq("team_id", team.id).order("session_date", { ascending: false }).order("starts_at", { ascending: false }),
+    supabase.from("sessions").select("id,team_id,venue_id,title,session_date,starts_at,ends_at,venue,court_details,status,fee_per_member_vnd,notes,created_at,updated_at,roster_locked_at").eq("team_id", team.id).order("session_date", { ascending: false }).order("starts_at", { ascending: false }),
     supabase.from("session_participants").select("session_id,member_id,member_name_snapshot,status").eq("team_id", team.id),
     supabase.from("payments").select("id,session_id,member_id,amount_vnd,amount_due_vnd,status,paid_at").eq("team_id", team.id),
     expensesPromise,
@@ -217,10 +218,15 @@ export async function getSessionDetail(sessionId: string) {
     supabase.from("session_expense_allocation_audit_logs").select("id,expense_id,event_type,description,amount_vnd,allocation_mode,allocations,created_at").eq("team_id", team.id).eq("session_id", sessionId).order("created_at", { ascending: false }).limit(50),
   ]);
 
-  const error = participantsResult.error ?? expensesResult.error ?? paymentsResult.error ?? allocationsResult.error ?? allocationAuditResult.error;
+  const participantMemberIds = [...new Set((participantsResult.data ?? []).map((participant) => participant.member_id))];
+  const membersResult = participantMemberIds.length
+    ? await supabase.from("members").select("id,gender,is_session_guest").eq("team_id", team.id).in("id", participantMemberIds)
+    : { data: [], error: null };
+  const error = participantsResult.error ?? expensesResult.error ?? paymentsResult.error ?? allocationsResult.error ?? allocationAuditResult.error ?? membersResult.error;
   if (error) throw new Error(`Could not load session details: ${error.message}`);
 
   const payments = new Map((paymentsResult.data ?? []).map((payment) => [payment.member_id, payment]));
+  const membersById = new Map((membersResult.data ?? []).map((member) => [member.id, member]));
   const participantsById = new Map((participantsResult.data ?? []).map((participant) => [participant.member_id, participant]));
   const allocationsByExpense = new Map<string, ExpenseAllocation[]>();
   for (const allocation of allocationsResult.data ?? []) {
@@ -237,6 +243,8 @@ export async function getSessionDetail(sessionId: string) {
     const payment = payments.get(participant.member_id);
     return {
       ...participant,
+      gender: membersById.get(participant.member_id)?.gender ?? null,
+      is_session_guest: membersById.get(participant.member_id)?.is_session_guest ?? false,
       payment_id: payment?.id ?? null,
       payment_amount_vnd: payment?.amount_vnd ?? null,
       payment_due_vnd: payment?.amount_due_vnd ?? 0,
@@ -273,7 +281,7 @@ export async function getDashboardData() {
   const { supabase, team } = context;
   const [sessions, members] = await Promise.all([
     loadSessions(context),
-    supabase.from("members").select("id").eq("team_id", team.id).eq("is_active", true),
+    supabase.from("members").select("id").eq("team_id", team.id).eq("is_active", true).eq("is_session_guest", false),
   ]);
 
   if (members.error) throw new Error(`Could not load dashboard members: ${members.error.message}`);
