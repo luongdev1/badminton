@@ -12,6 +12,11 @@ const QR_EXTENSIONS: Record<string, string> = {
   "image/webp": "webp",
 };
 
+export async function getCurrentTeamName() {
+  const { team } = await requireAdminContext();
+  return team.team_name;
+}
+
 export async function updateTeamSettings(formData: FormData) {
   const parsed = teamSettingsSchema.safeParse({
     team_name: formData.get("team_name"),

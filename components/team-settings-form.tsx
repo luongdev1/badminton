@@ -60,7 +60,10 @@ export function TeamSettingsForm({ settings, qrImageUrl }: { settings: SettingsF
       const result = await updateTeamSettings(data);
       setIsError(!result.ok);
       setMessage(result.message);
-      if (result.ok) router.refresh();
+      if (result.ok) {
+        window.dispatchEvent(new CustomEvent("rallymate:team-name-updated", { detail: parsed.data.team_name }));
+        router.refresh();
+      }
     });
   }
 

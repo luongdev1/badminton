@@ -2,9 +2,10 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Activity, CalendarDays, CircleHelp, LayoutDashboard, Menu, Settings2, UsersRound, X } from "lucide-react";
 import { signOutAdmin } from "@/app/login/actions";
+import { getCurrentTeamName } from "@/app/settings/actions";
 
 const navItems = [
   { label: "Tổng quan", href: "/", icon: LayoutDashboard },
@@ -17,7 +18,43 @@ const navItems = [
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const [menuOpen, setMenuOpen] = useState(false);
+  const [teamName, setTeamName] = useState<string | null>(null);
   const activeItem = navItems.find((item) => item.href === pathname || (item.href !== "/" && pathname.startsWith(item.href)));
+
+  useEffect(() => {
+    if (pathname === "/choose-team") {
+      setTeamName(null);
+      return;
+    }
+    if (!isTeamRoute(pathname) || teamName) return;
+    let cancelled = false;
+    void getCurrentTeamName()
+      .then((name) => {
+        if (!cancelled) setTeamName(name);
+      })
+      .catch((cause: unknown) => {
+        if (!cancelled) console.error("Could not load the current team name for the page title.", cause);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [pathname, teamName]);
+
+  useEffect(() => {
+    function onTeamNameUpdated(event: Event) {
+      const nextTeamName = (event as CustomEvent<unknown>).detail;
+      if (typeof nextTeamName === "string" && nextTeamName.trim()) {
+        setTeamName(nextTeamName);
+      }
+    }
+    window.addEventListener("rallymate:team-name-updated", onTeamNameUpdated);
+    return () => window.removeEventListener("rallymate:team-name-updated", onTeamNameUpdated);
+  }, []);
+
+  useEffect(() => {
+    if (pathname === "/share" || pathname.startsWith("/share/")) return;
+    document.title = isTeamRoute(pathname) && teamName ? `${teamName} | RallyMate` : "RallyMate";
+  }, [pathname, teamName]);
 
   if (pathname === "/login") {
     return <main className="min-h-screen bg-[#f7f9f7] px-4 py-8">{children}</main>;
@@ -65,8 +102,32 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 }
 
 function Brand({ compact = false }: { compact?: boolean }) {
-  return <Link href="/" className="flex items-center gap-3">
-    <span className="flex h-10 w-10 items-center justify-center rounded-[14px] bg-brand text-white"><Activity size={21} strokeWidth={2.4} /></span>
-    {!compact && <span><span className="block text-[15px] font-extrabold tracking-tight text-ink">RALLY<span className="text-brand">TEAM</span></span><span className="mt-0.5 block text-[10px] font-medium text-muted">BADMINTON MANAGER</span></span>}
+  return <Link href="/" aria-label={compact ? "RallyMate - Trang chủ" : undefined} className="flex items-center gap-3">
+    <span className="flex h-10 w-10 items-center justify-center rounded-[14px] bg-brand text-white"><ShuttlecockIcon /></span>
+    {!compact && <span><span className="block text-[15px] font-extrabold tracking-tight text-ink">RALLY<span className="text-brand">MATE</span></span><span className="mt-0.5 block text-[10px] font-medium text-muted">BADMINTON MANAGER</span></span>}
   </Link>;
+}
+
+function ShuttlecockIcon() {
+  return <svg
+    aria-hidden="true"
+    width="23"
+    height="23"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="1.35"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+  >
+    <path d="M5 4.5C7.3 2.9 9.7 2.2 12 2.2s4.7.7 7 2.3l-2.7 8.1H7.7L5 4.5Z" />
+    <path d="M7.7 12.6h8.6l-1.1 5.2L12 21l-3.2-3.2-1.1-5.2Z" />
+    <path d="m5.5 4.4 4 8.2M9 3.2l1.7 9.4M12 2.6v10M15 3.2l-1.7 9.4M18.5 4.4l-4 8.2" />
+  </svg>;
+}
+
+function isTeamRoute(pathname: string) {
+  return pathname === "/" || ["/sessions", "/members", "/reports", "/settings"].some(
+    (route) => pathname === route || pathname.startsWith(`${route}/`),
+  );
 }

@@ -203,6 +203,11 @@ export function PublicSessionShare({ initialToken }: { initialToken?: string }) 
   }
 
   useEffect(() => {
+    if (!share?.team.team_name) return;
+    document.title = `${share.team.team_name} | RallyMate`;
+  }, [share?.team.team_name]);
+
+  useEffect(() => {
     const hasFragment = window.location.hash.length > 1;
     const fragmentToken = window.location.hash.slice(1);
     window.history.replaceState(null, "", "/share");
