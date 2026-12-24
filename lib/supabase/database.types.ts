@@ -464,6 +464,10 @@ export type Database = {
         Args: { p_token_hash: string; p_payment_id: string; p_reported_paid: boolean };
         Returns: Json;
       };
+      remove_public_session_participant: {
+        Args: { p_token_hash: string; p_participant_id: string };
+        Returns: Json;
+      };
     };
     Enums: { [_ in never]: never };
     CompositeTypes: { [_ in never]: never };

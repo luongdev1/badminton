@@ -12,7 +12,7 @@ export const dynamic = "force-dynamic";
 
 const RPCErrorSchema = z.object({
   ok: z.literal(false),
-  code: z.enum(["invalid_link", "rate_limited", "invalid_request", "payment_not_found", "payment_not_reportable", "roster_closed"]),
+  code: z.enum(["invalid_link", "rate_limited", "invalid_request", "payment_not_found", "payment_not_reportable", "participant_not_found", "roster_closed"]),
   retry_after_seconds: z.number().int().positive().optional(),
 }).strict();
 const AddParticipantSchema = z.object({
@@ -24,6 +24,10 @@ const PaymentReportSchema = z.object({
   payment_id: z.string().uuid(),
   reported_paid_at: z.string().nullable(),
   changed: z.boolean(),
+}).strict();
+const RemoveParticipantSchema = z.object({
+  ok: z.literal(true),
+  removed: z.literal(true),
 }).strict();
 
 export async function POST(request: NextRequest) {
@@ -65,6 +69,19 @@ export async function POST(request: NextRequest) {
     return json(result.data, 200);
   }
 
+  if (parsed.data.action === "remove_participant") {
+    const { data, error } = await supabase.rpc("remove_public_session_participant", {
+      p_token_hash: tokenHash,
+      p_participant_id: parsed.data.participant_id,
+    });
+    if (error) return json({ error: "Không thể xóa người tham gia. Vui lòng thử lại." }, 503);
+    const failure = parseRpcFailure(data);
+    if (failure) return rpcErrorResponse(failure);
+    const result = RemoveParticipantSchema.safeParse(data);
+    if (!result.success) return json({ error: "Phản hồi xóa người tham gia không hợp lệ." }, 503);
+    return json(result.data, 200);
+  }
+
   if (parsed.data.action === "report_payment") {
     const { data, error } = await supabase.rpc("report_public_payment", {
       p_token_hash: tokenHash,
@@ -103,7 +120,10 @@ function rpcErrorResponse(error: { code: string; retry_after_seconds?: number })
     return json({ error: "Không tìm thấy khoản thanh toán trong buổi này.", code: error.code }, 404);
   }
   if (error.code === "roster_closed") {
-    return json({ error: "Danh sách đã chốt, hiện không nhận thêm người.", code: error.code }, 409);
+    return json({ error: "Danh sách đã chốt hoặc buổi đánh không còn mở để thay đổi người tham gia.", code: error.code }, 409);
+  }
+  if (error.code === "participant_not_found") {
+    return json({ error: "Người tham gia không tồn tại hoặc đã được gỡ khỏi buổi đánh.", code: error.code }, 404);
   }
   if (error.code === "payment_not_reportable") {
     return json({ error: "Khoản thanh toán này không thể cập nhật.", code: error.code }, 409);

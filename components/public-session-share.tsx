@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { z } from "zod";
 import type { infer as Infer } from "zod";
-import { CalendarDays, Clock3, MapPin, RefreshCw, UserPlus, UserRound, UsersRound } from "lucide-react";
+import { CalendarDays, Clock3, LoaderCircle, MapPin, RefreshCw, Trash2, UserPlus, UserRound, UsersRound, X } from "lucide-react";
 import { BankPaymentCard } from "@/components/bank-payment-card";
 import { Button, Card, PageHeading } from "@/components/ui";
 import { longDate, money } from "@/lib/format";
@@ -23,6 +23,8 @@ export function PublicSessionShare({ initialToken }: { initialToken?: string }) 
   const [participantName, setParticipantName] = useState("");
   const [participantGender, setParticipantGender] = useState<"male" | "female" | "">("");
   const [addingParticipant, setAddingParticipant] = useState(false);
+  const [participantToRemove, setParticipantToRemove] = useState<{ id: string; name: string } | null>(null);
+  const [removingParticipant, setRemovingParticipant] = useState(false);
   const supabase = useMemo(() => createSupabaseBrowserClient(), []);
 
   const loadShare = useCallback(async (shareToken: string, showLoading = false): Promise<boolean> => {
@@ -157,6 +159,49 @@ export function PublicSessionShare({ initialToken }: { initialToken?: string }) 
     }
   }
 
+  async function removeParticipant() {
+    if (!token || !participantToRemove || removingParticipant) return;
+    const parsed = publicShareRequestSchema.safeParse({
+      action: "remove_participant",
+      token,
+      participant_id: participantToRemove.id,
+    });
+    if (!parsed.success) {
+      setMessage(parsed.error.issues[0]?.message ?? "Người tham gia không hợp lệ.");
+      return;
+    }
+
+    setRemovingParticipant(true);
+    setMessage("");
+    try {
+      const response = await fetch("/api/public-share", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        cache: "no-store",
+        body: JSON.stringify(parsed.data),
+      });
+      const result: unknown = await response.json();
+      if (!response.ok) {
+        const error = result && typeof result === "object" && "error" in result && typeof result.error === "string"
+          ? result.error
+          : "Không thể xóa người tham gia.";
+        setMessage(error);
+        return;
+      }
+      const removed = z.object({ ok: z.literal(true), removed: z.literal(true) }).safeParse(result);
+      if (!removed.success) {
+        setMessage("Phản hồi xóa người tham gia không hợp lệ.");
+        return;
+      }
+      setParticipantToRemove(null);
+      await loadShare(token);
+    } catch {
+      setMessage("Lỗi kết nối. Kiểm tra mạng rồi thử lại.");
+    } finally {
+      setRemovingParticipant(false);
+    }
+  }
+
   useEffect(() => {
     const hasFragment = window.location.hash.length > 1;
     const fragmentToken = window.location.hash.slice(1);
@@ -210,7 +255,7 @@ export function PublicSessionShare({ initialToken }: { initialToken?: string }) 
 
   return <div className="mx-auto max-w-5xl">
     <PageHeading eyebrow={team.team_name} title={session.title} description={`${longDate(session.session_date)} · Link chia sẻ công khai`} />
-    {message && <p role="status" aria-live="polite" className="mb-4 rounded-xl bg-sky-50 p-3 text-sm text-sky-900">{message}</p>}
+    {message && !participantToRemove && <p role="status" aria-live="polite" className="mb-4 rounded-xl bg-sky-50 p-3 text-sm text-sky-900">{message}</p>}
     <Card className="mb-5 p-5 sm:p-7">
       <h2 className="font-bold text-ink">Thông tin buổi đánh</h2>
       <div className="mt-5 grid gap-4 sm:grid-cols-3">
@@ -254,13 +299,14 @@ export function PublicSessionShare({ initialToken }: { initialToken?: string }) 
             tabIndex={participants.length >= 10 ? 0 : undefined}
             className={`overflow-x-auto ${participants.length >= 10 ? "max-h-[32rem] overflow-y-auto overscroll-contain" : ""}`}
           >
-            <table className="w-full min-w-[800px] table-fixed text-left">
+            <table className="w-full min-w-[850px] table-fixed text-left">
               <colgroup>
                 <col className="w-[7%]" />
-                <col className="w-[31%]" />
-                <col className="w-[18%]" />
+                <col className="w-[29%]" />
+                <col className="w-[17%]" />
                 <col className="w-[24%]" />
-                <col className="w-[20%]" />
+                <col className="w-[16%]" />
+                <col className="w-[7%]" />
               </colgroup>
               <thead className="sticky top-0 z-10 bg-slate-50 text-xs font-semibold text-muted">
                 <tr>
@@ -269,6 +315,7 @@ export function PublicSessionShare({ initialToken }: { initialToken?: string }) 
                   <th scope="col" className="px-3 py-3">Cần chuyển</th>
                   <th scope="col" className="px-3 py-3">Báo thanh toán</th>
                   <th scope="col" className="px-3 py-3">Trạng thái</th>
+                  <th scope="col" className="px-2 py-3 text-center">Thao tác</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-line">
@@ -288,7 +335,7 @@ export function PublicSessionShare({ initialToken }: { initialToken?: string }) 
                     : isReportedPaid
                       ? "Chờ xác nhận"
                       : "Chưa ghi nhận";
-            return <tr key={participant.payment_id ?? `${participant.name}-${index}`} className="text-sm">
+            return <tr key={participant.participant_id} className="text-sm">
               <td className="px-2 py-3 text-center text-xs tabular-nums text-muted">{index + 1}</td>
               <td className="px-4 py-3 sm:px-5">
                 <div className="flex min-w-0 items-center gap-2">
@@ -324,6 +371,23 @@ export function PublicSessionShare({ initialToken }: { initialToken?: string }) 
               <td className="px-3 py-3">
                 <span className={`inline-flex whitespace-nowrap rounded-full px-2.5 py-1.5 text-[11px] font-semibold ${isPaid ? "bg-emerald-50 text-emerald-800" : isReportedPaid ? "bg-amber-50 text-amber-800" : "bg-slate-100 text-slate-600"}`}>{statusLabel}</span>
               </td>
+              <td className="px-2 py-3 text-center">
+                {share.can_add_participants
+                  ? <button
+                    type="button"
+                    title={`Xóa ${participant.name} khỏi buổi đánh`}
+                    aria-label={`Xóa ${participant.name} khỏi buổi đánh`}
+                    disabled={removingParticipant}
+                    onClick={() => {
+                      setMessage("");
+                      setParticipantToRemove({ id: participant.participant_id, name: participant.name });
+                    }}
+                    className="inline-flex h-9 w-9 items-center justify-center rounded-lg text-muted transition hover:bg-rose-50 hover:text-rose-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500 disabled:opacity-50"
+                  >
+                    <Trash2 size={16} aria-hidden="true" />
+                  </button>
+                  : <span className="text-muted">—</span>}
+              </td>
             </tr>;
               })}
               </tbody>
@@ -350,6 +414,53 @@ export function PublicSessionShare({ initialToken }: { initialToken?: string }) 
           </Button>
         </form>}
     </Card>
+
+    {participantToRemove && <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/45 p-4 backdrop-blur-[2px]"
+      onClick={(event) => {
+        if (event.target === event.currentTarget && !removingParticipant) setParticipantToRemove(null);
+      }}
+      onKeyDown={(event) => {
+        if (event.key === "Escape" && !removingParticipant) setParticipantToRemove(null);
+      }}
+    >
+      <section
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="remove-participant-title"
+        aria-describedby="remove-participant-description"
+        className="w-full max-w-md rounded-2xl border border-line bg-white p-6 shadow-2xl"
+      >
+        <div className="flex items-start justify-between gap-4">
+          <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-rose-50 text-rose-700">
+            <Trash2 size={22} aria-hidden="true" />
+          </span>
+          <button
+            type="button"
+            aria-label="Đóng"
+            disabled={removingParticipant}
+            onClick={() => setParticipantToRemove(null)}
+            className="rounded-lg p-2 text-muted transition hover:bg-slate-100 hover:text-ink disabled:opacity-50"
+          >
+            <X size={18} aria-hidden="true" />
+          </button>
+        </div>
+        <h2 id="remove-participant-title" className="mt-4 text-lg font-bold text-ink">Xóa khỏi buổi đánh?</h2>
+        <p id="remove-participant-description" className="mt-2 text-sm leading-6 text-muted">
+          Gỡ <strong className="font-semibold text-ink">{participantToRemove.name}</strong> khỏi danh sách buổi này? Hồ sơ thành viên trong đội sẽ không bị xóa.
+        </p>
+        {message && <p role="alert" className="mt-4 rounded-xl bg-rose-50 px-3 py-2 text-sm text-rose-700">{message}</p>}
+        <div className="mt-6 flex justify-end gap-3">
+          <Button type="button" variant="secondary" disabled={removingParticipant} onClick={() => setParticipantToRemove(null)}>
+            Hủy
+          </Button>
+          <Button type="button" variant="danger" disabled={removingParticipant} onClick={() => void removeParticipant()} aria-busy={removingParticipant}>
+            {removingParticipant && <LoaderCircle size={16} className="animate-spin" aria-hidden="true" />}
+            {removingParticipant ? "Đang xóa..." : "Xóa khỏi buổi"}
+          </Button>
+        </div>
+      </section>
+    </div>}
 
     <p className="mt-5 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm leading-6 text-amber-900">
       {share.roster_locked

@@ -112,6 +112,7 @@ export const publicSessionShareSchema = z.object({
     amount_vnd: z.number().int().nonnegative(),
   })),
   participants: z.array(z.object({
+    participant_id: z.string().uuid(),
     payment_id: z.string().uuid().nullable(),
     name: z.string(),
     gender: z.enum(["male", "female"]).nullable(),
@@ -147,6 +148,11 @@ export const publicShareRequestSchema = z.discriminatedUnion("action", [
     token: shareTokenSchema,
     name: z.string().trim().min(1, "Vui lòng nhập tên.").max(120, "Tên quá dài."),
     gender: z.enum(["male", "female"], { message: "Vui lòng chọn giới tính." }),
+  }).strict(),
+  z.object({
+    action: z.literal("remove_participant"),
+    token: shareTokenSchema,
+    participant_id: z.string().uuid("Người tham gia không hợp lệ."),
   }).strict(),
 ]);
 
