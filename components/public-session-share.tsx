@@ -196,6 +196,9 @@ export function PublicSessionShare({ initialToken }: { initialToken?: string }) 
   }
 
   const { session, team, expenses, participants, totals } = share;
+  const sortedParticipants = [...participants].sort((a, b) => (
+    Number(a.is_guest) - Number(b.is_guest) || a.name.localeCompare(b.name, "vi")
+  ));
   const maleCount = participants.filter((participant) => participant.gender === "male").length;
   const femaleCount = participants.filter((participant) => participant.gender === "female").length;
   const unknownGenderCount = participants.length - maleCount - femaleCount;
@@ -249,8 +252,27 @@ export function PublicSessionShare({ initialToken }: { initialToken?: string }) 
             role="region"
             aria-label="Danh sách thành viên"
             tabIndex={participants.length >= 10 ? 0 : undefined}
-            className={`divide-y divide-line px-4 sm:px-5 ${participants.length >= 10 ? "max-h-[32rem] overflow-y-auto overscroll-contain" : ""}`}
-          >{participants.map((participant, index) => {
+            className={`overflow-x-auto ${participants.length >= 10 ? "max-h-[32rem] overflow-y-auto overscroll-contain" : ""}`}
+          >
+            <table className="w-full min-w-[800px] table-fixed text-left">
+              <colgroup>
+                <col className="w-[7%]" />
+                <col className="w-[31%]" />
+                <col className="w-[18%]" />
+                <col className="w-[24%]" />
+                <col className="w-[20%]" />
+              </colgroup>
+              <thead className="sticky top-0 z-10 bg-slate-50 text-xs font-semibold text-muted">
+                <tr>
+                  <th scope="col" className="px-2 py-3 text-center">STT</th>
+                  <th scope="col" className="px-4 py-3 sm:px-5">Thành viên</th>
+                  <th scope="col" className="px-3 py-3">Cần chuyển</th>
+                  <th scope="col" className="px-3 py-3">Báo thanh toán</th>
+                  <th scope="col" className="px-3 py-3">Trạng thái</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-line">
+              {sortedParticipants.map((participant, index) => {
             const paymentId = participant.payment_id;
             const isPaid = share.roster_locked && participant.payment_status === "paid";
             const paymentOverride = paymentId ? reportedPaymentOverrides[paymentId] : undefined;
@@ -266,32 +288,47 @@ export function PublicSessionShare({ initialToken }: { initialToken?: string }) 
                     : isReportedPaid
                       ? "Chờ xác nhận"
                       : "Chưa ghi nhận";
-            return <div key={participant.payment_id ?? `${participant.name}-${index}`} className="flex flex-wrap items-center gap-x-3 gap-y-2 py-3">
-              <div className="flex min-w-0 flex-[1_1_14rem] items-center gap-2">
-                <strong className="min-w-0 truncate text-sm text-ink">{participant.name}</strong>
-                {participant.gender === "male"
-                  ? <span role="img" aria-label="Nam" className="shrink-0 text-lg font-bold leading-none text-sky-600">♂</span>
-                  : participant.gender === "female"
-                    ? <span role="img" aria-label="Nữ" className="shrink-0 text-lg font-bold leading-none text-pink-600">♀</span>
-                    : <span className="inline-flex shrink-0 items-center gap-1 text-xs text-muted"><UserRound size={14} aria-hidden="true" />Chưa rõ</span>}
-                {participant.is_guest && <span className="shrink-0 text-xs text-muted">Vãng lai</span>}
-              </div>
-              {share.roster_locked && <span className="shrink-0 text-xs text-muted" title="Số tiền cần chuyển">Cần: <strong className="font-semibold text-ink">{money(participant.amount_to_pay_vnd)}</strong></span>}
-              {participant.paid_at && isPaid && <small className="shrink-0 text-xs text-emerald-700" title={`Đã xác nhận lúc ${new Intl.DateTimeFormat("vi-VN", { dateStyle: "short", timeStyle: "short" }).format(new Date(participant.paid_at))}`}>Đã xác nhận</small>}
-              {share.roster_locked && paymentId && participant.payment_status === "pending" && participant.amount_due_vnd > 0 && <label title="Tôi đã thanh toán" className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 text-xs font-medium text-ink">
-                <input
-                  type="checkbox"
-                  checked={isReportedPaid}
-                  disabled={updatingPaymentId !== null}
-                  onChange={(event) => void reportPayment(paymentId, event.currentTarget.checked)}
-                  className="h-4 w-4 accent-emerald-600"
-                />
-                Đã chuyển
-                {updatingPaymentId === paymentId && <RefreshCw size={13} className="animate-spin text-brand" />}
-              </label>}
-              <span className={`shrink-0 rounded-full px-2.5 py-1.5 text-center text-[11px] font-semibold ${isPaid ? "bg-emerald-50 text-emerald-800" : isReportedPaid ? "bg-amber-50 text-amber-800" : "bg-slate-100 text-slate-600"}`}>{statusLabel}</span>
-            </div>;
-          })}</div>
+            return <tr key={participant.payment_id ?? `${participant.name}-${index}`} className="text-sm">
+              <td className="px-2 py-3 text-center text-xs tabular-nums text-muted">{index + 1}</td>
+              <td className="px-4 py-3 sm:px-5">
+                <div className="flex min-w-0 items-center gap-2">
+                  <span className="truncate font-semibold text-ink">{participant.name}</span>
+                  {participant.gender === "male"
+                    ? <span role="img" aria-label="Nam" className="shrink-0 text-lg font-bold leading-none text-sky-600">♂</span>
+                    : participant.gender === "female"
+                      ? <span role="img" aria-label="Nữ" className="shrink-0 text-lg font-bold leading-none text-pink-600">♀</span>
+                      : <span className="inline-flex shrink-0 items-center gap-1 text-xs text-muted"><UserRound size={14} aria-hidden="true" />Chưa rõ</span>}
+                  {participant.is_guest && <span className="shrink-0 text-xs text-muted">Vãng lai</span>}
+                </div>
+              </td>
+              <td className="px-3 py-3 text-xs text-ink">
+                {share.roster_locked ? money(participant.amount_to_pay_vnd) : <span className="text-muted">Chưa chốt</span>}
+              </td>
+              <td className="px-3 py-3">
+                {share.roster_locked && paymentId && participant.payment_status === "pending" && participant.amount_due_vnd > 0
+                  ? <label title="Tôi đã thanh toán" className="inline-flex cursor-pointer items-center gap-1.5 whitespace-nowrap text-xs font-medium text-ink">
+                    <input
+                      type="checkbox"
+                      checked={isReportedPaid}
+                      disabled={updatingPaymentId !== null}
+                      onChange={(event) => void reportPayment(paymentId, event.currentTarget.checked)}
+                      className="h-4 w-4 accent-emerald-600"
+                    />
+                    Đã chuyển
+                    {updatingPaymentId === paymentId && <RefreshCw size={13} className="animate-spin text-brand" />}
+                  </label>
+                  : isPaid && participant.paid_at
+                    ? <span className="whitespace-nowrap text-xs text-emerald-700" title={`Xác nhận lúc ${new Intl.DateTimeFormat("vi-VN", { dateStyle: "short", timeStyle: "short" }).format(new Date(participant.paid_at))}`}>Đã xác nhận</span>
+                    : <span className="text-xs text-muted">—</span>}
+              </td>
+              <td className="px-3 py-3">
+                <span className={`inline-flex whitespace-nowrap rounded-full px-2.5 py-1.5 text-[11px] font-semibold ${isPaid ? "bg-emerald-50 text-emerald-800" : isReportedPaid ? "bg-amber-50 text-amber-800" : "bg-slate-100 text-slate-600"}`}>{statusLabel}</span>
+              </td>
+            </tr>;
+              })}
+              </tbody>
+            </table>
+          </div>
           : <p className="p-6 text-sm text-muted">Chưa có thành viên tham gia.</p>}
         {share.can_add_participants && <form onSubmit={addParticipant} className="space-y-4 border-t border-line bg-slate-50/60 p-4 sm:p-5">
           <div className="flex items-center gap-2"><UserPlus size={17} className="text-brand" /><h3 className="text-sm font-bold text-ink">Đăng ký tham gia</h3></div>

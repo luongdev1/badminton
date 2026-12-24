@@ -18,6 +18,10 @@ export default async function SessionDetailPage({ params }: { params: { id: stri
   const settings = detail.teamSettings;
   const { session, participants, expenses, expectedVnd, collectedVnd, outstandingVnd, expensesVnd, unallocatedVnd } = detail;
   const activeParticipants = participants.filter((participant) => participant.status !== "declined");
+  const sortedParticipants = [...participants].sort((a, b) => (
+    Number(a.is_session_guest) - Number(b.is_session_guest)
+    || a.member_name_snapshot.localeCompare(b.member_name_snapshot, "vi")
+  ));
   const maleCount = activeParticipants.filter((participant) => participant.gender === "male").length;
   const femaleCount = activeParticipants.filter((participant) => participant.gender === "female").length;
   const unknownGenderCount = activeParticipants.length - maleCount - femaleCount;
@@ -79,9 +83,29 @@ export default async function SessionDetailPage({ params }: { params: { id: stri
             role="region"
             aria-label="Danh sách tham gia"
             tabIndex={participants.length >= 10 ? 0 : undefined}
-            className={`divide-y divide-line px-4 sm:px-5 ${participants.length >= 10 ? "max-h-[32rem] overflow-y-auto overscroll-contain" : ""}`}
+            className={`overflow-x-auto ${participants.length >= 10 ? "max-h-[32rem] overflow-y-auto overscroll-contain" : ""}`}
           >
-            {participants.map((participant) => {
+            <table className="w-full min-w-[960px] table-fixed text-left">
+              <colgroup>
+                <col className="w-[7%]" />
+                <col className="w-[31%]" />
+                <col className="w-[15%]" />
+                <col className="w-[15%]" />
+                <col className="w-[17%]" />
+                <col className="w-[15%]" />
+              </colgroup>
+              <thead className="sticky top-0 z-10 bg-slate-50 text-xs font-semibold text-muted">
+                <tr>
+                  <th scope="col" className="px-2 py-3 text-center">STT</th>
+                  <th scope="col" className="px-4 py-3 sm:px-5">Thành viên</th>
+                  <th scope="col" className="px-3 py-3">Tham gia</th>
+                  <th scope="col" className="px-3 py-3">Phải trả</th>
+                  <th scope="col" className="px-3 py-3">Thanh toán</th>
+                  <th scope="col" className="px-3 py-3 text-right">Thao tác</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-line">
+            {sortedParticipants.map((participant, index) => {
               const isDeclined = participant.status === "declined";
               const participantStatus = isDeclined
                 ? "Đã rút khỏi buổi"
@@ -90,31 +114,44 @@ export default async function SessionDetailPage({ params }: { params: { id: stri
                   : participant.status === "absent"
                     ? "Vắng mặt"
                     : "Đã xác nhận";
-              return <div key={participant.id} className={`flex flex-wrap items-center gap-x-3 gap-y-2 py-3 ${isDeclined ? "opacity-60" : ""}`}>
-                <div className="flex min-w-0 flex-[1_1_14rem] items-center gap-2">
-                  <strong className="min-w-0 truncate text-sm text-ink">{participant.member_name_snapshot}</strong>
-                  {participant.gender === "male"
-                    ? <span role="img" aria-label="Nam" className="shrink-0 text-lg font-bold leading-none text-sky-600">♂</span>
-                    : participant.gender === "female"
-                      ? <span role="img" aria-label="Nữ" className="shrink-0 text-lg font-bold leading-none text-pink-600">♀</span>
-                      : <span className="inline-flex shrink-0 items-center gap-1 text-xs text-muted"><UserRound size={14} aria-hidden="true" />Chưa rõ</span>}
-                  {participant.is_session_guest && <span className="shrink-0 text-xs text-muted">Vãng lai</span>}
-                  <span className="shrink-0 text-xs text-muted">{participantStatus}</span>
-                </div>
-                {session.roster_locked_at && !isDeclined && <span className="shrink-0 text-xs text-muted">
-                  Phải trả: <strong className="font-semibold text-ink">{money(participant.payment_due_vnd)}</strong>
-                  {participant.payment_status === "paid"
-                    ? ` · Đã thu: ${money(participant.payment_amount_vnd ?? 0)}`
+              const paymentStatus = !session.roster_locked_at
+                ? "Chưa chốt"
+                : isDeclined
+                  ? "—"
+                  : participant.payment_status === "paid"
+                    ? `Đã thu ${money(participant.payment_amount_vnd ?? 0)}`
                     : participant.payment_status === "waived"
-                      ? " · Đã miễn"
+                      ? "Miễn thu"
                       : participant.payment_status === "refunded"
-                        ? " · Đã hoàn"
-                        : ""}
-                </span>}
-                {session.roster_locked_at && !isDeclined && participant.payment_status === "pending" && participant.reported_paid_at && <span className="shrink-0 rounded-full bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-800">Đã báo thanh toán</span>}
-                {session.roster_locked_at && !isDeclined && participant.payment_status === "pending" && participant.payment_id && participant.payment_due_vnd > 0 && <PaymentConfirmationButton paymentId={participant.payment_id} />}
-              </div>;
+                        ? "Đã hoàn"
+                        : participant.reported_paid_at
+                          ? "Đã báo thanh toán"
+                          : "Chưa ghi nhận";
+              return <tr key={participant.id} className={`text-sm ${isDeclined ? "opacity-60" : ""}`}>
+                <td className="px-2 py-3 text-center text-xs tabular-nums text-muted">{index + 1}</td>
+                <td className="px-4 py-3 sm:px-5">
+                  <div className="flex min-w-0 items-center gap-2">
+                    <span className="truncate font-semibold text-ink">{participant.member_name_snapshot}</span>
+                    {participant.gender === "male"
+                      ? <span role="img" aria-label="Nam" className="shrink-0 text-lg font-bold leading-none text-sky-600">♂</span>
+                      : participant.gender === "female"
+                        ? <span role="img" aria-label="Nữ" className="shrink-0 text-lg font-bold leading-none text-pink-600">♀</span>
+                        : <span className="inline-flex shrink-0 items-center gap-1 text-xs text-muted"><UserRound size={14} aria-hidden="true" />Chưa rõ</span>}
+                    {participant.is_session_guest && <span className="shrink-0 text-xs text-muted">Vãng lai</span>}
+                  </div>
+                </td>
+                <td className="px-3 py-3 text-xs text-muted">{participantStatus}</td>
+                <td className="px-3 py-3 text-xs text-ink">{session.roster_locked_at && !isDeclined ? money(participant.payment_due_vnd) : <span className="text-muted">{isDeclined ? "—" : "Chưa chốt"}</span>}</td>
+                <td className="px-3 py-3 text-xs text-muted">{paymentStatus}</td>
+                <td className="px-3 py-3 text-right">
+                  {session.roster_locked_at && !isDeclined && participant.payment_status === "pending" && participant.payment_id && participant.payment_due_vnd > 0
+                    ? <PaymentConfirmationButton paymentId={participant.payment_id} />
+                    : <span className="text-muted">—</span>}
+                </td>
+              </tr>;
             })}
+              </tbody>
+            </table>
           </div>}
       </Card>
 
