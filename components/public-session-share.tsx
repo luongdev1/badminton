@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { z } from "zod";
 import type { infer as Infer } from "zod";
-import { CalendarDays, Clock3, MapPin, RefreshCw, UserPlus, UsersRound } from "lucide-react";
+import { CalendarDays, Clock3, MapPin, RefreshCw, UserPlus, UserRound, UsersRound } from "lucide-react";
 import { BankPaymentCard } from "@/components/bank-payment-card";
 import { Button, Card, PageHeading } from "@/components/ui";
 import { longDate, money } from "@/lib/format";
@@ -232,9 +232,11 @@ export function PublicSessionShare({ initialToken }: { initialToken?: string }) 
       <div className="divide-y divide-line px-5">{expenses.map((expense, index) => <div key={`${expense.description}-${index}`} className="flex items-center justify-between gap-3 py-3"><span className="text-sm text-ink">{expense.description}</span><strong className="text-sm text-ink">{money(expense.amount_vnd)}</strong></div>)}</div>
     </Card>}
 
-    <div className="grid gap-5 lg:grid-cols-[1.1fr_0.9fr]">
+    <div className="mb-5">
       <BankPaymentCard settings={team} qrImageUrl={qrImageUrl} />
-      <Card className="overflow-hidden">
+    </div>
+
+    <Card className="overflow-hidden">
         <div className="flex items-center justify-between border-b border-line px-5 py-5">
           <div>
             <h2 className="font-bold text-ink">Thành viên và thanh toán</h2>
@@ -243,7 +245,12 @@ export function PublicSessionShare({ initialToken }: { initialToken?: string }) 
           <UsersRound size={20} className="text-brand" />
         </div>
         {participants.length
-          ? <div className="divide-y divide-line px-4 sm:px-5">{participants.map((participant, index) => {
+          ? <div
+            role="region"
+            aria-label="Danh sách thành viên"
+            tabIndex={participants.length >= 10 ? 0 : undefined}
+            className={`divide-y divide-line px-4 sm:px-5 ${participants.length >= 10 ? "max-h-[32rem] overflow-y-auto overscroll-contain" : ""}`}
+          >{participants.map((participant, index) => {
             const paymentId = participant.payment_id;
             const isPaid = share.roster_locked && participant.payment_status === "paid";
             const paymentOverride = paymentId ? reportedPaymentOverrides[paymentId] : undefined;
@@ -262,7 +269,14 @@ export function PublicSessionShare({ initialToken }: { initialToken?: string }) 
             return <div key={participant.payment_id ?? `${participant.name}-${index}`} className="flex items-center gap-3 py-4">
               <span className="min-w-0 flex-1">
                 <strong className="block truncate text-sm text-ink">{participant.name}</strong>
-                <small className="mt-1 block text-xs text-muted">{participant.gender === "male" ? "Nam" : participant.gender === "female" ? "Nữ" : "Chưa rõ giới tính"}{participant.is_guest ? " · Khách đăng ký" : ""}</small>
+                <small className="mt-1 flex items-center gap-1 text-xs text-muted">
+                  {participant.gender === "male"
+                    ? <span role="img" aria-label="Nam" className="w-4 text-center text-lg font-bold leading-none text-sky-600">♂</span>
+                    : participant.gender === "female"
+                      ? <span role="img" aria-label="Nữ" className="w-4 text-center text-lg font-bold leading-none text-pink-600">♀</span>
+                      : <UserRound size={14} role="img" aria-label="Chưa rõ giới tính" className="text-slate-400" />}
+                  {!participant.gender && "Chưa rõ giới tính"}{participant.is_guest ? " · Vãng lai" : ""}
+                </small>
                 {share.roster_locked && <small className="mt-1 block text-xs text-muted">Cần chuyển: {money(participant.amount_to_pay_vnd)}</small>}
                 {participant.paid_at && isPaid && <small className="mt-1 block text-xs text-emerald-700">Xác nhận lúc {new Intl.DateTimeFormat("vi-VN", { dateStyle: "short", timeStyle: "short" }).format(new Date(participant.paid_at))}</small>}
                 {share.roster_locked && paymentId && participant.payment_status === "pending" && participant.amount_due_vnd > 0 && <label className="mt-2 inline-flex cursor-pointer items-center gap-2 text-xs font-medium text-ink">
@@ -300,8 +314,7 @@ export function PublicSessionShare({ initialToken }: { initialToken?: string }) 
             {addingParticipant ? "Đang thêm..." : "Thêm vào danh sách"}
           </Button>
         </form>}
-      </Card>
-    </div>
+    </Card>
 
     <p className="mt-5 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm leading-6 text-amber-900">
       {share.roster_locked
